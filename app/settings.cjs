@@ -23,6 +23,7 @@ class Settings {
     if (patch.clearKey) { delete this.value.encryptedKey; this.keyValue = ''; }
     if ('profile' in patch) this.value.profile = patch.profile;
     if ('recent' in patch) this.value.recent = patch.recent;
+    if ('assetLibrary' in patch) this.value.assetLibrary = patch.assetLibrary;
     if (uiZoom !== null) this.value.uiZoom = normalizeUiZoom(uiZoom);
     if (shortcuts) this.value.shortcuts = shortcuts;
     await fs.mkdir(this.root, { recursive: true }); const temp = path.join(this.root, 'settings.json.tmp'); await fs.writeFile(temp, JSON.stringify(this.value, null, 2)); await fs.rename(temp, path.join(this.root, 'settings.json')); return this.public();

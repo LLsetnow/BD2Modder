@@ -2,6 +2,7 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { read } = require('./project.cjs');
+const { serveLibrary } = require('./asset-library.cjs');
 
 const prefabSuffix = '.prefab.json';
 const resourceName = /^[a-z0-9][a-z0-9_-]{0,127}$/i;
@@ -35,10 +36,27 @@ async function readScene(file) {
     groups.push({ id, skeleton, animation: group.GroupDefaultSpineMotionName });
   }
   if (!groups.length) throw Error('Spine 场景中没有可用的姿势组：' + path.basename(file));
-  return { id: source.sceneId, file, groups };
+  return { id: source.sceneId, directory: path.dirname(file), groups };
 }
 
-async function findSpineScene(input) {
+async function findDatingGroups(selected, library) {
+  const folder = path.basename(selected);
+  const id = /^(illust_dating\d+)(?:_\d+)?$/i.exec(folder)?.[1].toLowerCase();
+  if (!id || !library) return null;
+  const response = await serveLibrary(library, '/audio/dating/' + id + '.json');
+  if (!response.ok) return null;
+  const source = await response.json().catch(() => null);
+  if (source?.sceneId !== id || !Array.isArray(source.scene?.groups)) return null;
+  const groups = source.scene.groups
+    .filter(group => group && typeof group === 'object')
+    .map(({ id, skeleton, animation }) => ({ id, skeleton: skeleton ?? source.scene.skeleton, animation }))
+    .filter(group => Number.isSafeInteger(group.id) && group.id > 0 &&
+      typeof group.skeleton === 'string' && resourceName.test(group.skeleton) && typeof group.animation === 'string');
+  const group = groups.find(candidate => candidate.skeleton.toLowerCase() === folder.toLowerCase());
+  return group ? { id, directory: path.dirname(selected), groups, group } : null;
+}
+
+async function findSpineScene(input, library) {
   const selected = path.resolve(input);
   if (selected.toLowerCase().endsWith(prefabSuffix)) {
     const scene = await readScene(selected);
@@ -49,19 +67,19 @@ async function findSpineScene(input) {
   if (!entries.some(entry => entry.isFile() && /\.atlas$/i.test(entry.name))) {
     const prefabs = entries.filter(entry => entry.isFile() && entry.name.toLowerCase().endsWith(prefabSuffix));
     if (prefabs.length > 1) throw Error('此文件夹包含多个场景，请选择要打开的 .prefab.json。');
-    if (prefabs.length === 1) return findSpineScene(path.join(selected, prefabs[0].name));
+    if (prefabs.length === 1) return findSpineScene(path.join(selected, prefabs[0].name), library);
     return null;
   }
 
   const name = path.basename(selected);
   const prefix = name.replace(/_\d+$/, '');
-  if (prefix === name) return null;
+  if (prefix === name) return findDatingGroups(selected, library);
   const file = path.join(path.dirname(selected), prefix + prefabSuffix);
   let scene;
   try {
     scene = await readScene(file);
   } catch (error) {
-    if (error.code === 'ENOENT') return null;
+    if (error.code === 'ENOENT') return findDatingGroups(selected, library);
     throw error;
   }
   const group = scene.groups.find(group => group.skeleton === name);

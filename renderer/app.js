@@ -1,4 +1,5 @@
 import { SpinePreview } from './spine-preview.js';
+import { Playback } from './playback.js';
 import { SettingsPage } from './settings-page.js';
 import { DEFAULT_SHORTCUTS, actionForEvent, formatShortcut } from '../app/keybindings.cjs';
 import { PartContextMenu, grayHiddenRegions } from './part-visibility.js';
@@ -26,13 +27,32 @@ function modal(title, content, actions = []) {
 function closeModal() { $('#action-dialog').close(); }
 function showError(error) { console.error(error); $('#status-message').textContent = error.message; modal('操作未完成', '<p class="error-message">' + escape(error.message) + '</p>', [{ label: '返回工作台', run: closeModal }]); }
 async function guard(action) { try { return await action(); } catch (error) { showError(error); return null; } }
-let preview;
+let preview, playback;
 state.version = '1.2.0';
 try { preview = new SpinePreview($('#scene-canvas'), $('#scene-overlay'), updateFrame, showError); } catch (error) { showError(error); }
+if (preview) playback = new Playback(preview, preferences, {
+  guard, persist,
+  changeGroup: switchSceneGroup,
+  showScene: () => setView('scene'),
+  syncAnimation: () => {
+    $('#animation-select').value = preview.animation;
+    if (preview.skeleton?.skin) $('#skin-select').value = preview.skeleton.skin.name;
+    renderLibrary(); renderProperties();
+  },
+  chooseLibrary: async () => {
+    const library = await window.bd.chooseAssetLibrary();
+    if (!library || !state.project) return;
+    if (state.project.assetLibrary !== library.root) playback.audio.buffers.clear();
+    state.project.assetLibrary = library.root;
+    state.project.scene = library.scene;
+    syncSceneSelector(library.scene);
+    await playback.activate();
+  }
+});
 const settingsPage = new SettingsPage({
   native: true,
   isMac,
-  onPause: () => preview?.setPlaying(false),
+  onPause: () => playback?.setPlaying(false),
   onResume: () => preview?.invalidate(),
   onVisibility: open => window.bd.settingsScreen(open),
   onPreference: (key, value) => { preferences[key] = value; if (key === 'layout') setLayout(value); else if (key === 'provider') $('#provider-select').value = value; else root.dataset[key] = String(value); persist(); settingsPage.sync({ preferences }); preview?.invalidate(); },
@@ -71,18 +91,32 @@ function syncSceneSelector(scene) {
   if (scene) select.value = String(scene.groupId);
 }
 
-async function switchSceneGroup(id) {
+async function switchSceneGroup(id, motion) {
+  if (!state.project?.scene && playback?.dating.scene) {
+    playback.dating.enterGroup(id, !motion, motion);
+    preview.fit();
+    playback.refreshControls();
+    playback.callbacks.syncAnimation();
+    return;
+  }
   const select = $('#scene-group-select');
   select.disabled = true;
   try {
     const result = await window.bd.sceneGroup(id);
     if (!result) return;
     if (result.skeletonBytes) {
-      await openDescriptor(result);
+      await openDescriptor(result, motion);
       return;
     }
     state.project.scene = result.scene;
     const group = result.scene.groups.find(group => group.id === result.scene.groupId);
+    if (playback?.dating.scene) {
+      playback.dating.enterGroup(id, !motion, motion);
+      preview.fit();
+      playback.refreshControls();
+      playback.callbacks.syncAnimation();
+      return;
+    }
     if (group.animation && preview.data.findAnimation(group.animation)) {
       preview.setAnimation(group.animation);
       $('#animation-select').value = preview.animation;
@@ -94,8 +128,9 @@ async function switchSceneGroup(id) {
     select.disabled = false;
   }
 }
-async function openDescriptor(descriptor) {
+async function openDescriptor(descriptor, motion) {
   if (!descriptor) return; if (descriptor.error) throw Error(descriptor.error); if (!preview) throw Error('WebGL 渲染器不可用。');
+  playback?.clear();
   setControls(false); $('#loading-mask').hidden = false; $('#canvas-empty').hidden = true; $('#status-message').textContent = '读取骨骼与原始图集…';
   syncSceneSelector(null);
   try {
@@ -111,6 +146,7 @@ async function openDescriptor(descriptor) {
     $('#skin-select').replaceChildren(...state.info.skins.map(s => new Option(s, s))); $('#skin-select').value = preview.skeleton.skin?.name || state.info.skins[0] || '';
     $('#atlas-select').replaceChildren(...descriptor.pages.map(p => new Option(p.name, p.name))); state.atlasZoom = 1; state.atlasPan = { x: 0, y: 0 };
     setControls(true); syncSceneSelector(descriptor.scene); status(descriptor); renderLibrary(); renderProperties(); renderAtlas();
+    await playback?.load(descriptor, motion);
     const loadMs = Math.round(performance.now() - start); $('#status-message').textContent = `已载入 · ${loadMs} ms · 原始图集实时渲染`;
     await window.bd.diagnostics({ loaded: true, project: descriptor.name, version: state.info.version, animations: state.info.animations.length, regions: state.info.regions.length, pages: descriptor.pages.length, hiddenParts: descriptor.hiddenParts.length, maskedPages: new Set(descriptor.hiddenParts.map(r => r.page)).size, device: state.info.device, hardware: state.info.hardware, loadMs, renderer: 'Spine WebGL ' + state.info.version.split('.').slice(0, 2).join('.') });
   } catch (error) { state.project = null; state.info = null; syncSceneSelector(null); $('#canvas-empty').hidden = false; setControls(false); throw error; }
@@ -182,6 +218,7 @@ function zoomAtPointer(target, event, viewport) {
 function fit() { if (state.target === 'atlas') { state.atlasZoom = 1; state.atlasPan = { x: 0, y: 0 }; updateAtlasTransform(); } else preview?.fit(); updateZoom(); }
 let lastFrameUI = 0, lastVisibleCheck = 0;
 function updateFrame(frame) {
+  playback?.onFrame(frame);
   const now = performance.now(); if (now - lastFrameUI > 80 || !frame.playing) { $('#time-current').textContent = seconds(frame.time); $('#time-total').textContent = seconds(frame.duration); $('#timeline-range').max = String(Math.max(1, Math.round(frame.duration * 1000))); $('#timeline-range').value = String(Math.round(frame.time * 1000)); $('#timeline-range').style.setProperty('--progress', `${frame.duration ? frame.time / frame.duration * 100 : 0}%`); $('#render-resolution').textContent = frame.resolution.join(' × '); $('#play-button').setAttribute('aria-pressed', String(frame.playing)); $('#play-button').setAttribute('aria-label', frame.playing ? '暂停动画' : '播放动画'); $('#play-button').textContent = frame.playing ? 'Ⅱ' : '▶'; updateZoom(); lastFrameUI = now; }
   if (frame.playing && state.filter === 'visible' && now - lastVisibleCheck > 500) { const signature = [...new Set(preview.geometry(true).map(d => d.region))].sort().join('\0'); if (signature !== state.visibleSignature) renderLibrary(); lastVisibleCheck = now; }
 }
@@ -233,10 +270,51 @@ async function generate() {
 function metadataDialog() { if (!state.project) return; modal('MOD 配置', `<p>编辑原始 .modfile 配置。未知字段会保留，修改可以撤销。</p><textarea id="manifest-text" class="code-input" rows="15" spellcheck="false">${escape(state.project.manifestText)}</textarea>`, [{ label: '取消', run: closeModal }, { label: '应用配置', primary: true, run: async () => { status(await window.bd.manifest($('#manifest-text').value)); closeModal(); } }]); }
 function setupPointer(id, target) {
   const viewport = $(id); let drag = null;
-  viewport.addEventListener('pointerdown', event => { if (!state.ready || event.button !== 0 || event.target.closest('select,button')) return; state.target = target; updateZoom(); const pan = target === 'atlas' ? state.atlasPan : preview.pan; drag = { id: event.pointerId, x: event.clientX, y: event.clientY, pan: { ...pan }, moved: false }; viewport.setPointerCapture(event.pointerId); });
-  viewport.addEventListener('pointermove', event => { if (!drag) return; const dx = event.clientX - drag.x, dy = event.clientY - drag.y; if (Math.abs(dx) + Math.abs(dy) > 4) drag.moved = true; if (!drag.moved) return; if (target === 'atlas') { state.atlasPan = { x: drag.pan.x + dx, y: drag.pan.y + dy }; updateAtlasTransform(); } else { preview.pan = { x: drag.pan.x + dx, y: drag.pan.y + dy }; preview.invalidate(); } });
-  viewport.addEventListener('pointerup', event => { if (!drag) return; if (!drag.moved) { let name; if (target === 'scene') { const b = viewport.getBoundingClientRect(); name = preview.pick(event.clientX - b.left, event.clientY - b.top); } else { const b = $('#atlas-sheet').getBoundingClientRect(), page = preview.pages.get(state.page); const x = (event.clientX - b.left) / b.width * page.width, y = (event.clientY - b.top) / b.height * page.height; name = [...state.info.regions].reverse().find(r => r.page === state.page && x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height)?.name; } if (name) select(name, event.ctrlKey || event.metaKey); } drag = null; if (viewport.hasPointerCapture(event.pointerId)) viewport.releasePointerCapture(event.pointerId); });
-  viewport.addEventListener('pointercancel', () => drag = null);
+  viewport.addEventListener('pointerdown', event => {
+    if (!state.ready || drag || event.button !== 0 || event.target.closest('select,button')) return;
+    state.target = target;
+    updateZoom();
+    const interaction = target === 'scene' && playback?.enabled && playback.dating.pointerDown(event);
+    const pan = target === 'atlas' ? state.atlasPan : preview.pan;
+    drag = { id: event.pointerId, x: event.clientX, y: event.clientY, pan: { ...pan }, moved: false, interaction };
+    viewport.setPointerCapture(event.pointerId);
+  });
+  viewport.addEventListener('pointermove', event => {
+    if (!drag || drag.id !== event.pointerId) return;
+    if (drag.interaction) { playback.dating.pointerMove(event); return; }
+    const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
+    if (Math.abs(dx) + Math.abs(dy) > 4) drag.moved = true;
+    if (!drag.moved) return;
+    const pan = { x: drag.pan.x + dx, y: drag.pan.y + dy };
+    if (target === 'atlas') { state.atlasPan = pan; updateAtlasTransform(); }
+    else { preview.pan = pan; preview.invalidate(); }
+  });
+  viewport.addEventListener('pointerup', event => {
+    if (!drag || drag.id !== event.pointerId) return;
+    if (drag.interaction) playback.dating.pointerUp(event);
+    else if (!drag.moved && state.ready) {
+      let name;
+      if (target === 'scene') {
+        const bounds = viewport.getBoundingClientRect();
+        const x = event.clientX - bounds.left, y = event.clientY - bounds.top;
+        if (playback?.enabled) playback.sceneClick(x, y);
+        else name = preview.pick(x, y);
+      } else {
+        const bounds = $('#atlas-sheet').getBoundingClientRect(), page = preview.pages.get(state.page);
+        const x = (event.clientX - bounds.left) / bounds.width * page.width;
+        const y = (event.clientY - bounds.top) / bounds.height * page.height;
+        name = [...state.info.regions].reverse().find(r => r.page === state.page && x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height)?.name;
+      }
+      if (name) select(name, event.ctrlKey || event.metaKey);
+    }
+    drag = null;
+    if (viewport.hasPointerCapture(event.pointerId)) viewport.releasePointerCapture(event.pointerId);
+  });
+  viewport.addEventListener('pointercancel', event => {
+    if (drag?.id !== event.pointerId) return;
+    if (drag.interaction) playback.dating.pointerUp(event, true);
+    drag = null;
+  });
   viewport.addEventListener('wheel', event => { if (!state.ready || event.target.closest('select')) return; event.preventDefault(); state.target = target; zoomAtPointer(target, event, viewport); }, { passive: false });
   viewport.addEventListener('dblclick', () => { state.target = target; fit(); });
 }
@@ -248,11 +326,11 @@ $$('[data-filter]').forEach(b => b.onclick = () => { state.filter = b.dataset.fi
 $('#part-search').oninput = event => { state.search = event.target.value.toLowerCase().trim(); renderLibrary(); };
 $('#clear-selection').onclick = () => { state.selected.clear(); renderLibrary(); renderProperties(); renderAtlas(); preview?.invalidate(); };
 $('#scene-group-select').onchange = event => guard(() => switchSceneGroup(Number(event.target.value)));
-$('#animation-select').onchange = event => { preview.setAnimation(event.target.value); renderLibrary(); renderProperties(); };
+$('#animation-select').onchange = event => playback?.chooseAnimation(event.target.value);
 $('#skin-select').onchange = event => { preview.setSkin(event.target.value); renderLibrary(); renderProperties(); };
 $('#atlas-select').onchange = event => { state.page = event.target.value; state.atlasZoom = 1; state.atlasPan = { x: 0, y: 0 }; renderAtlas(); };
-$('#play-button').onclick = () => preview?.setPlaying(!preview.playing); $('#step-back').onclick = () => { preview.setPlaying(false); preview.seek(0); }; $('#step-forward').onclick = () => { preview.setPlaying(false); preview.seek(preview.time + 1 / 60); };
-$('#timeline-range').oninput = event => { preview.setPlaying(false); preview.seek(Number(event.target.value) / 1000); }; $('#speed-select').onchange = event => preview.speed = Number(event.target.value);
+$('#play-button').onclick = () => playback?.setPlaying(!preview.playing); $('#step-back').onclick = () => { playback.setPlaying(false); preview.seek(0); }; $('#step-forward').onclick = () => { playback.setPlaying(false); preview.seek(preview.time + 1 / 60); };
+$('#timeline-range').oninput = event => { playback.setPlaying(false); preview.seek(Number(event.target.value) / 1000); }; $('#speed-select').onchange = event => preview.speed = Number(event.target.value);
 $('#zoom-in').onclick = () => zoom(.1); $('#zoom-out').onclick = () => zoom(-.1); $('#zoom-value').onclick = fit; $('#fit-button').onclick = fit;
 $('#ui-zoom-in').onclick = () => guard(async () => updateInterfaceZoom(await window.bd.zoom('in'))); $('#ui-zoom-out').onclick = () => guard(async () => updateInterfaceZoom(await window.bd.zoom('out'))); $('#ui-zoom-reset').onclick = () => guard(async () => updateInterfaceZoom(await window.bd.zoom('reset')));
 $('#inspector-toggle').onclick = () => setInspectorOpen(root.dataset.inspector !== 'open'); $('#inspector-close').onclick = () => setInspectorOpen(false);
@@ -274,12 +352,12 @@ document.addEventListener('keydown', event => {
   const action = actionForEvent(event, state.settings?.shortcuts || DEFAULT_SHORTCUTS, isMac);
   if (!['play', 'switchWorkspace', 'fit', 'search', 'hide'].includes(action)) return; event.preventDefault();
   if (action === 'hide') { guard(() => changeVisibility(true)); return; }
-  if (action === 'play' && state.ready) preview.setPlaying(!preview.playing);
+  if (action === 'play' && state.ready) playback.setPlaying(!preview.playing);
   else if (action === 'switchWorkspace') setLayout(preferences.layout === 'compare' ? 'studio' : 'compare');
   else if (action === 'fit') fit(); else if (action === 'search') $('#part-search').focus();
 });
 let wide = innerWidth >= 1100; addEventListener('resize', () => { if (wide && innerWidth < 1100) setInspectorOpen(false); wide = innerWidth >= 1100; });
-document.addEventListener('visibilitychange', () => { if (document.hidden) preview?.setPlaying(false); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) playback?.setPlaying(false); });
 setupPointer('#scene-viewport', 'scene'); setupPointer('#atlas-viewport', 'atlas');
 window.bd.onProgress(message => $('#generation-progress').textContent = message);
 window.bd.onZoomChanged(updateInterfaceZoom);

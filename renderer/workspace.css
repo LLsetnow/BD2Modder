@@ -245,6 +245,15 @@ dialog h2 { font-size: 24px; font-weight: 500; margin-bottom: 12px; }#dialog-con
 /* Desktop editor: native pixel canvases, no scaled preview screenshots. */
 #scene-canvas, #scene-overlay { position: absolute; inset: 0; width: 100%; height: 100%; }
 #scene-overlay { pointer-events: none; }
+#standing-background { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+.playback-options { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 5px 12px; border-bottom: 1px solid var(--line); font-size: 11px; }
+.playback-options label { display: flex; align-items: center; gap: 3px; white-space: nowrap; }
+.playback-options input { accent-color: var(--accent); }
+.playback-options select { padding: 2px 5px; border: 1px solid var(--line-strong); border-radius: 4px; background: var(--base); }
+#playback-hint { color: var(--muted); flex: 1 1 160px; }
+#playback-mode, #dating-gauge { color: var(--accent); }
+#playback-toggle[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
+.scene-viewport[data-playing-mode="standing"], .scene-viewport[data-playing-mode="dating"] { cursor: pointer; }
 .atlas-viewport { cursor: grab; touch-action: none; }
 .atlas-sheet { width: min(86cqw,86cqh); }
 .color-edit-row { display: flex; align-items: center; gap: 12px; margin: 16px 0; }

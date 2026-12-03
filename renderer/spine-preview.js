@@ -1,6 +1,7 @@
 import * as spine41 from '@esotericsoftware/spine-webgl';
 import * as spine42 from 'spine-webgl-42';
 import { fixAtlasRotations, fixQuadRotations, regionRect } from './spine-compat.mjs';
+import { assetUrl } from './playback-assets.js';
 
 function readVarint(bytes, cursor) {
   let value = 0, shift = 0;
@@ -41,6 +42,9 @@ export class SpinePreview {
     canvas.addEventListener('webglcontextlost', event => { event.preventDefault(); this.playing = false; cancelAnimationFrame(this.request); this.onError(Error('显卡上下文丢失，请重新打开 MOD 以恢复预览。')); });
   }
   async load(descriptor, initialAnimation) {
+    this.timeline = null;
+    this.poseFrame = null;
+    this.fitPoints = null;
     this.playing = false; this.time = 0; this.data = null; this.skeleton = null; this.atlas?.dispose(); this.pages.clear(); this.textureRequests.clear();
     const isJson = descriptor.skeletonName.toLowerCase().endsWith('.json');
     const bytes = new Uint8Array(descriptor.skeletonBytes);
@@ -85,11 +89,59 @@ export class SpinePreview {
       this.pages.set(page.name, { image, pixels: ctx.getImageData(0, 0, page.width, page.height).data, width: page.width, height: page.height });
     })); this.invalidate();
   }
-  setAnimation(name) { if (!this.skeleton) return; this.animation = name; this.time = 0; this.skeleton.setToSetupPose(); this.animationState.clearTracks(); if (name) this.animationState.setAnimation(0, name, true); this.seek(0); this.fit(); }
+  async loadTimelineAsset(id, key, scale) {
+    const folder = `cutscene-assets/${id}/${key}/`;
+    const [binary, atlasFile] = await Promise.all([fetch(assetUrl(folder + 'skeleton.skel')), fetch(assetUrl(folder + 'skeleton.atlas'))]);
+    if (!binary.ok || !atlasFile.ok) throw Error('附加骨骼或图集缺失：' + key);
+    const bytes = new Uint8Array(await binary.arrayBuffer());
+    const runtime = runtimeFor(readBinarySpineVersion(bytes));
+    const atlas = new runtime.TextureAtlas(await atlasFile.text());
+    const context = this.renderer.context;
+    try {
+      fixAtlasRotations(atlas);
+      const parser = new runtime.SkeletonBinary(new runtime.AtlasAttachmentLoader(atlas));
+      if (Number.isFinite(scale)) parser.scale = scale;
+      const data = parser.readSkeletonData(bytes);
+      const images = await Promise.all(atlas.pages.map(async page => {
+        const image = new Image();
+        image.crossOrigin = 'anonymous';
+        image.src = assetUrl(folder + page.name);
+        await image.decode();
+        return image;
+      }));
+      if (this.renderer?.context !== context) throw Error('预览已切换。');
+      atlas.pages.forEach((page, index) => {
+        this.gl.pixelStorei(this.gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, !page.pma);
+        page.setTexture(new runtime.GLTexture(context, images[index]));
+      });
+      fixQuadRotations(data, runtime.RegionAttachment);
+      return { data, runtime, dispose: () => atlas.dispose() };
+    } catch (error) {
+      atlas.dispose();
+      throw error;
+    }
+  }
+
+  setAnimation(name, fit = true) { if (!this.skeleton) return; this.animation = name; this.time = 0; this.skeleton.setToSetupPose(); this.animationState.clearTracks(); if (name) this.animationState.setAnimation(0, name, true); this.seek(0); if (fit) this.fit(); }
+  playOnce(name, idle) {
+    if (!name || !this.data.findAnimation(name)) return false;
+    this.setAnimation(name, false);
+    this.animationState.setAnimation(0, name, false);
+    if (idle && this.data.findAnimation(idle)) this.animationState.addAnimation(0, idle, true, 0);
+    this.setPlaying(true);
+    return true;
+  }
+  setTimeline(timeline) {
+    if (timeline === this.timeline) return;
+    this.timeline = timeline;
+    this.playing = false; this.time = 0; this.last = 0;
+    this.fit();
+    if (!timeline) this.seek(0);
+  }
   setSkin(name) { this.skeleton.setSkinByName(name); this.skeleton.setSlotsToSetupPose(); this.seek(this.time); this.fit(); }
-  duration() { return this.data?.animations.find(a => a.name === this.animation)?.duration || 0; }
-  seek(time) { this.time = Math.max(0, Math.min(this.duration(), time)); const entry = this.animationState?.getCurrent(0); if (entry) entry.trackTime = this.time; this.skeleton?.setToSetupPose(); if (this.skeleton) { this.animationState.apply(this.skeleton); if (this.spine.Physics) this.skeleton.updateWorldTransform(this.spine.Physics.reset); else this.skeleton.updateWorldTransform(); } this.invalidate(); }
-  setPlaying(value) { this.playing = Boolean(value && this.duration()); this.last = 0; this.invalidate(); }
+  duration() { return this.timeline?.duration || this.data?.animations.find(a => a.name === this.animation)?.duration || 0; }
+  seek(time) { this.time = Math.max(0, Math.min(this.duration(), time)); if (!this.timeline) { const entry = this.animationState?.getCurrent(0); if (entry) entry.trackTime = this.time; this.skeleton?.setToSetupPose(); if (this.skeleton) { this.animationState.apply(this.skeleton); if (this.spine.Physics) this.skeleton.updateWorldTransform(this.spine.Physics.reset); else this.skeleton.updateWorldTransform(); } } this.invalidate(); }
+  setPlaying(value) { if (value && this.timeline && this.time >= this.duration()) this.seek(0); this.playing = Boolean(value && this.duration()); this.last = 0; this.invalidate(); }
   setZoom(value) { if (Number.isFinite(value)) this.zoom = Math.max(.05, value); this.invalidate(); }
   setZoomAt(value, x, y, width, height) {
     if (!Number.isFinite(value) || !this.bounds || !width || !height) return;
@@ -105,7 +157,24 @@ export class SpinePreview {
     this.zoom = nextZoom;
     this.invalidate();
   }
-  fit() { if (!this.skeleton) return; this.focus = null; const offset = new this.spine.Vector2(), size = new this.spine.Vector2(); this.skeleton.getBounds(offset, size, []); this.bounds = { x: offset.x, y: offset.y, width: Math.max(size.x, 1), height: Math.max(size.y, 1) }; this.zoom = 1; this.pan = { x: 0, y: 0 }; this.invalidate(); }
+  fit() {
+    if (!this.skeleton) return;
+    const offset = new this.spine.Vector2(), size = new this.spine.Vector2();
+    this.skeleton.getBounds(offset, size, []);
+    let x = Number.isFinite(offset.x) ? offset.x : 0, y = Number.isFinite(offset.y) ? offset.y : 0;
+    let right = x + (Number.isFinite(size.x) ? Math.max(size.x, 1) : 1);
+    let top = y + (Number.isFinite(size.y) ? Math.max(size.y, 1) : 1);
+    for (const point of this.fitPoints?.() || []) {
+      if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) continue;
+      x = Math.min(x, point.x); y = Math.min(y, point.y);
+      right = Math.max(right, point.x); top = Math.max(top, point.y);
+    }
+    this.bounds = { x, y, width: right - x, height: top - y };
+    this.focus = null;
+    this.zoom = 1;
+    this.pan = { x: 0, y: 0 };
+    this.invalidate();
+  }
   locate(name) { const draws = this.geometry().filter(d => d.region === name); if (!draws.length) return false; const v = draws.flatMap(d => [...d.vertices]), xs = v.filter((_, i) => i % 2 === 0), ys = v.filter((_, i) => i % 2); this.focus = { x: (Math.min(...xs) + Math.max(...xs)) / 2, y: (Math.min(...ys) + Math.max(...ys)) / 2 }; this.pan = { x: 0, y: 0 }; this.setZoom(Math.max(this.zoom, 2)); return true; }
   geometry(includeHidden = false) {
     if (!this.skeleton) return [];
@@ -125,8 +194,15 @@ export class SpinePreview {
     }
     clip.clipEnd(); return output;
   }
+  worldAt(x, y) {
+    return this.renderer.camera.screenToWorld(new this.spine.Vector3(x, y, 0), this.canvas.clientWidth, this.canvas.clientHeight);
+  }
+  screenAt(x, y) {
+    const point = this.renderer.camera.worldToScreen(new this.spine.Vector3(x, y, 0), this.canvas.clientWidth, this.canvas.clientHeight);
+    return { x: point.x, y: this.canvas.clientHeight - point.y - 1 };
+  }
   pick(x, y) {
-    const world = this.renderer.camera.screenToWorld(new this.spine.Vector3(x, y, 0), this.canvas.clientWidth, this.canvas.clientHeight);
+    const world = this.worldAt(x, y);
     for (const draw of this.geometry().reverse()) for (let i = 0; i < draw.triangles.length; i += 3) {
       const a = draw.triangles[i] * 2, b = draw.triangles[i + 1] * 2, c = draw.triangles[i + 2] * 2, v = draw.vertices;
       const det = (v[b + 1] - v[c + 1]) * (v[a] - v[c]) + (v[c] - v[b]) * (v[a + 1] - v[c + 1]); if (Math.abs(det) < 1e-8) continue;
@@ -145,17 +221,33 @@ export class SpinePreview {
     try {
       const width = this.canvas.clientWidth, height = this.canvas.clientHeight;
       if (!width || !height || !this.skeleton || !this.bounds) return;
-      if (this.playing) { const delta = this.last ? Math.min((timestamp - this.last) / 1000, .1) * this.speed : 0; this.animationState.update(delta); this.animationState.apply(this.skeleton); if (this.spine.Physics) { this.skeleton.update(delta); this.skeleton.updateWorldTransform(this.spine.Physics.update); } else this.skeleton.updateWorldTransform(); this.time = (this.animationState.getCurrent(0)?.trackTime || 0) % this.duration(); }
+      const delta = this.playing && this.last ? Math.min((timestamp - this.last) / 1000, .1) * this.speed : 0;
+      if (this.playing && this.timeline) {
+        this.time = Math.min(this.duration(), this.time + delta);
+        if (this.time >= this.duration()) this.playing = false;
+      } else if (this.playing) {
+        this.animationState.update(delta);
+        this.animationState.apply(this.skeleton);
+        if (this.spine.Physics) { this.skeleton.update(delta); this.skeleton.updateWorldTransform(this.spine.Physics.update); }
+        else this.skeleton.updateWorldTransform();
+        const entry = this.animationState.getCurrent(0);
+        this.animation = entry?.animation.name || '';
+        this.time = entry ? entry.getAnimationTime() : 0;
+      }
+      if (!this.timeline) this.poseFrame?.(delta);
       this.last = timestamp;
       const ratio = window.devicePixelRatio || 1, pixelWidth = Math.round(width * ratio), pixelHeight = Math.round(height * ratio);
       if (this.canvas.width !== pixelWidth || this.canvas.height !== pixelHeight) { this.canvas.width = pixelWidth; this.canvas.height = pixelHeight; this.overlay.width = pixelWidth; this.overlay.height = pixelHeight; }
-      const b = this.bounds, scale = Math.min(width / b.width, height / b.height) * .88 * this.zoom; this.scale = scale;
+      const b = this.timeline ? { x: -800, y: -360, width: 1600, height: 720 } : this.bounds;
+      const scale = Math.min(width / b.width, height / b.height) * (this.timeline ? 1 : .88) * this.zoom; this.scale = scale;
       const camera = this.renderer.camera; camera.viewportWidth = width / scale; camera.viewportHeight = height / scale;
       camera.position.x = (this.focus?.x ?? b.x + b.width / 2) - this.pan.x / scale; camera.position.y = (this.focus?.y ?? b.y + b.height / 2) + this.pan.y / scale; camera.zoom = 1; camera.update();
       this.gl.viewport(0, 0, pixelWidth, pixelHeight); this.gl.clearColor(0, 0, 0, 0); this.gl.clear(this.gl.COLOR_BUFFER_BIT);
-      this.renderer.begin(); this.renderer.drawSkeleton(this.skeleton, true); this.renderer.end();
+      if (!this.timeline?.draw(this.time)) {
+        this.renderer.begin(); this.renderer.drawSkeleton(this.skeleton, true); this.renderer.end();
+      }
       const ctx = this.overlay.getContext('2d'); ctx.setTransform(ratio, 0, 0, ratio, 0, 0); ctx.clearRect(0, 0, width, height);
-      if (this.outline && this.selected.size) {
+      if (!this.playbackMode && this.outline && this.selected.size) {
         ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim(); ctx.lineWidth = 1;
         for (const draw of this.geometry().filter(d => this.selected.has(d.region))) {
           const v = draw.vertices, points = []; for (let i = 0; i < v.length; i += 2) { const point = camera.worldToScreen(new this.spine.Vector3(v[i], v[i + 1], 0), width, height); points.push({ x: point.x, y: height - point.y }); }
@@ -164,7 +256,7 @@ export class SpinePreview {
           else { const xs = points.map(p => p.x), ys = points.map(p => p.y); ctx.setLineDash([4, 3]); ctx.strokeRect(Math.min(...xs), Math.min(...ys), Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)); }
         }
       }
-      this.onFrame?.({ time: this.time, duration: this.duration(), zoom: this.zoom, resolution: [pixelWidth, pixelHeight], playing: this.playing });
+      this.onFrame?.({ time: this.time, duration: this.duration(), zoom: this.zoom, resolution: [pixelWidth, pixelHeight], playing: this.playing, speed: this.speed });
       if (this.playing) this.invalidate();
     } catch (error) { this.playing = false; this.onError(error); }
   }

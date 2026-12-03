@@ -5,6 +5,7 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { Project, importZip, inside, read } = require('./project.cjs');
 const { findSpineScene } = require('./spine-scene.cjs');
+const { libraryDirectory, detectAssetLibrary, serveLibrary } = require('./asset-library.cjs');
 const { Settings, RESET_UI_ZOOM, MIN_UI_ZOOM, MAX_UI_ZOOM } = require('./settings.cjs');
 const { formatShortcut } = require('./keybindings.cjs');
 const { task } = require('./tasks.cjs');
@@ -35,6 +36,7 @@ function launchRequest(args, workingDirectory = process.cwd()) {
 }
 let pendingLaunch = initialLaunch;
 let rendererReady = false;
+let assetLibraryRoot = null;
 
 async function deliverLaunch() {
   if (!rendererReady || !pendingLaunch) return;
@@ -76,12 +78,13 @@ async function activateProject(next, nextScene) {
   project = next;
   scene = nextScene;
   candidate = null;
+  assetLibraryRoot = await detectAssetLibrary(settings.value.assetLibrary, project.root);
   await remember();
-  return { ...project.descriptor(), scene: sceneDescriptor() };
+  return { ...project.descriptor(), scene: sceneDescriptor(), assetLibrary: assetLibraryRoot };
 }
 async function readSceneProject(nextScene) {
   const name = nextScene.group.skeleton;
-  const next = new Project(path.join(path.dirname(nextScene.file), name));
+  const next = new Project(path.join(nextScene.directory, name));
   try {
     await next.load();
   } catch (error) {
@@ -95,7 +98,8 @@ async function loadProject(file) {
     return activateProject(await importZip(file, path.join(app.getPath('userData'), 'imports')), null);
   }
   const input = /\.modfile$/i.test(file) ? path.dirname(file) : file;
-  const nextScene = await findSpineScene(input);
+  const library = await detectAssetLibrary(settings.value.assetLibrary, path.resolve(input));
+  const nextScene = await findSpineScene(input, library);
   if (nextScene) return activateProject(await readSceneProject(nextScene), nextScene);
   const next = new Project(input);
   await next.load();
@@ -178,6 +182,18 @@ async function changeInterfaceZoom(amount) {
 }
 function setupHandlers() {
   handle('bd:boot', () => ({ settings: settings.public(), project: startupProject, version: app.getVersion() }));
+  handle('bd:asset-library', async () => {
+    const result = await dialog.showOpenDialog(window, {
+      title: '选择 Brown Dust 2 素材库', defaultPath: assetLibraryRoot || undefined, properties: ['openDirectory']
+    });
+    if (result.canceled) return undefined;
+    const root = await libraryDirectory(result.filePaths[0]);
+    if (!root) throw Error('请选择包含 modpreview.json 的 Brown Dust 2 素材库根目录。');
+    await settings.save({ assetLibrary: root });
+    assetLibraryRoot = root;
+    if (project && !scene && !project.temporary) scene = await findSpineScene(project.root, root);
+    return { root, scene: sceneDescriptor() };
+  });
   handle('bd:renderer-ready', () => { rendererReady = true; void deliverLaunch(); });
   handle('bd:open', chooseOpen);
   handle('bd:scene-group', id => serialized(() => chooseSceneGroup(id)));
@@ -242,6 +258,7 @@ if (instanceLock) app.whenReady().then(async () => {
   });
   protocol.handle('bdasset', async request => {
     const url = new URL(request.url); let bytes;
+    if (url.host === 'library') return serveLibrary(assetLibraryRoot, url.pathname);
     if (url.host === 'candidate' && candidate?.id === url.pathname.slice(1)) bytes = candidate.bytes;
     else if (project && url.host === project.id) { const p = project, name = decodeURIComponent(url.pathname.slice(1)); if (p.pages.has(name)) bytes = url.searchParams.get('scene') === '1' ? await p.renderedPage(name) : p.page(name).bytes; }
     return bytes ? new Response(bytes, { headers: { 'Content-Type': 'image/png', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': 'bdapp://editor' } }) : new Response('Not found', { status: 404 });

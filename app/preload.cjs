@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld('bd', Object.freeze({
   boot: () => call('bd:boot'),
   rendererReady: () => call('bd:renderer-ready'),
   open: kind => call('bd:open', kind),
+  chooseAssetLibrary: () => call('bd:asset-library'),
   sceneGroup: id => call('bd:scene-group', id),
   recent: index => call('bd:recent', index),
   save: asNew => call('bd:save', Boolean(asNew)),
