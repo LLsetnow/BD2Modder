@@ -1,14 +1,23 @@
 const svg = (tag, attributes) => { const el = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const [key, value] of Object.entries(attributes)) el.setAttribute(key, value); return el; };
-export function grayHiddenRegions(overlay, parts, page, href) {
+export function grayHiddenRegions(overlay, parts, page, href, contourPathFor) {
   if (!parts.length) return;
   const id = 'hidden-' + overlay.id, defs = svg('defs', {}), clip = svg('clipPath', { id: id + '-clip' });
-  for (const part of parts) clip.append(svg('rect', { x: part.x, y: part.y, width: part.width, height: part.height }));
+  for (const part of parts) {
+    const d = contourPathFor?.(part);
+    clip.append(d ? svg('path', { d, 'fill-rule': 'evenodd' }) : svg('rect', { x: part.x, y: part.y, width: part.width, height: part.height }));
+  }
   const filter = svg('filter', { id: id + '-gray', x: '0%', y: '0%', width: '100%', height: '100%', 'color-interpolation-filters': 'sRGB' });
   filter.append(svg('feColorMatrix', { type: 'saturate', values: 0 })); defs.append(clip, filter); overlay.append(defs);
   const group = svg('g', { 'clip-path': `url(#${id}-clip)`, class: 'hidden-atlas-regions', 'aria-label': '已隐藏部件' });
   group.append(svg('rect', { width: page.width, height: page.height, class: 'hidden-atlas-background' }));
   group.append(svg('image', { href, width: page.width, height: page.height, filter: `url(#${id}-gray)`, opacity: '.55' })); overlay.append(group);
-  for (const part of parts) { const rect = svg('rect', { x: part.x, y: part.y, width: part.width, height: part.height, class: 'hidden-atlas-border' }); const title = svg('title', {}); title.textContent = part.name + ' · 已隐藏'; rect.append(title); overlay.append(rect); }
+  for (const part of parts) {
+    const d = contourPathFor?.(part);
+    const shape = d
+      ? svg('path', { d, 'fill-rule': 'evenodd', class: 'hidden-atlas-border' })
+      : svg('rect', { x: part.x, y: part.y, width: part.width, height: part.height, class: 'hidden-atlas-border' });
+    const title = svg('title', {}); title.textContent = part.name + ' · 已隐藏'; shape.append(title); overlay.append(shape);
+  }
 }
 export class PartContextMenu {
   constructor() {

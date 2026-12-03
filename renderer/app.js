@@ -4,6 +4,7 @@ import { SettingsPage } from './settings-page.js';
 import { DEFAULT_SHORTCUTS, actionForEvent, formatShortcut } from '../app/keybindings.cjs';
 import { PartContextMenu, grayHiddenRegions } from './part-visibility.js';
 import { wheelZoomFactor, zoomAroundPoint } from './viewport-math.mjs';
+import { hitTestAtlasRegion } from './atlas-contour.mjs';
 const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 const root = document.documentElement;
@@ -207,8 +208,23 @@ function renderAtlas() {
   const p = state.project.pages.find(p => p.name === state.page); $('#atlas-select').value = state.page; $('#atlas-image').src = `bdasset://${state.project.id}/${encodeURIComponent(state.page)}?revision=${state.project.revision}`;
   $('#atlas-sheet').style.setProperty('--atlas-ratio', p.width / p.height); $('#atlas-size').textContent = `${p.width} × ${p.height}`; $('#texture-file').textContent = p.name; $('#texture-size').textContent = `${p.width} × ${p.height}`;
   const overlay = $('#atlas-overlay'); overlay.setAttribute('viewBox', `0 0 ${p.width} ${p.height}`); overlay.replaceChildren();
-  grayHiddenRegions(overlay, state.project.hiddenParts.filter(r => r.page === p.name), p, $('#atlas-image').src);
-  for (const r of state.info.regions.filter(r => r.page === p.name && state.selected.has(r.name))) { const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect'); for (const key of ['x', 'y', 'width', 'height']) rect.setAttribute(key, r[key]); rect.setAttribute('class', 'atlas-rect'); overlay.append(rect); }
+  const contourPath = part => preview?.regionContour(part)?.svgPath;
+  grayHiddenRegions(overlay, state.project.hiddenParts.filter(r => r.page === p.name), p, $('#atlas-image').src, contourPath);
+  for (const r of state.info.regions.filter(r => r.page === p.name && state.selected.has(r.name))) {
+    const d = contourPath(r);
+    if (d) {
+      const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      path.setAttribute('d', d);
+      path.setAttribute('fill-rule', 'evenodd');
+      path.setAttribute('class', 'atlas-rect');
+      overlay.append(path);
+    } else {
+      const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+      for (const key of ['x', 'y', 'width', 'height']) rect.setAttribute(key, r[key]);
+      rect.setAttribute('class', 'atlas-rect');
+      overlay.append(rect);
+    }
+  }
   updateAtlasTransform();
 }
 function updateAtlasTransform() { $('#atlas-sheet').style.transform = `translate(calc(-50% + ${state.atlasPan.x}px),calc(-50% + ${state.atlasPan.y}px)) scale(${state.atlasZoom})`; updateZoom(); }
@@ -310,9 +326,11 @@ function setupPointer(id, target) {
         else name = preview.pick(x, y);
       } else {
         const bounds = $('#atlas-sheet').getBoundingClientRect(), page = preview.pages.get(state.page);
-        const x = (event.clientX - bounds.left) / bounds.width * page.width;
-        const y = (event.clientY - bounds.top) / bounds.height * page.height;
-        name = [...state.info.regions].reverse().find(r => r.page === state.page && x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height)?.name;
+        if (page) {
+          const x = (event.clientX - bounds.left) / bounds.width * page.width;
+          const y = (event.clientY - bounds.top) / bounds.height * page.height;
+          name = hitTestAtlasRegion(state.info.regions, state.page, x, y, page, preview.regionMeshes);
+        }
       }
       if (name) select(name, event.ctrlKey || event.metaKey);
     }

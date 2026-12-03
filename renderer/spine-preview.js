@@ -3,6 +3,7 @@ import * as spine42 from 'spine-webgl-42';
 import { fixAtlasRotations, fixQuadRotations, regionRect } from './spine-compat.mjs';
 import { assetUrl } from './playback-assets.js';
 import { expandBoundsWithFitPoints, fitBoundsFromDraws, zoomAroundPoint } from './viewport-math.mjs';
+import { collectRegionMeshes, extractRegionContour, mapContourToWorld, meshBoundaryEdges, regionKey } from './atlas-contour.mjs';
 
 function readVarint(bytes, cursor) {
   let value = 0, shift = 0;
@@ -33,7 +34,7 @@ function runtimeFor(version) {
 export class SpinePreview {
   constructor(canvas, overlay, onFrame, onError) {
     this.canvas = canvas; this.overlay = overlay; this.onFrame = onFrame; this.onError = onError;
-    this.selected = new Set(); this.pages = new Map(); this.hidden = new Set(); this.textureRequests = new Map(); this.zoom = 1; this.pan = { x: 0, y: 0 }; this.time = 0; this.playing = false; this.speed = 1; this.mesh = false; this.outline = true;
+    this.selected = new Set(); this.pages = new Map(); this.hidden = new Set(); this.textureRequests = new Map(); this.regionMeshes = new Map(); this.regionRects = new Map(); this.contourCache = new Map(); this.zoom = 1; this.pan = { x: 0, y: 0 }; this.time = 0; this.playing = false; this.speed = 1; this.mesh = false; this.outline = true;
     this.gl = canvas.getContext('webgl', { alpha: true, antialias: true, premultipliedAlpha: true, preserveDrawingBuffer: true });
     if (!this.gl) throw Error('无法初始化 WebGL。请更新显卡驱动，或检查远程桌面是否禁用了图形加速。');
     this.renderer = null;
@@ -47,7 +48,7 @@ export class SpinePreview {
     this.timeline = null;
     this.poseFrame = null;
     this.fitPoints = null;
-    this.playing = false; this.time = 0; this.data = null; this.skeleton = null; this.bounds = null; this.atlas?.dispose(); this.pages.clear(); this.textureRequests.clear();
+    this.playing = false; this.time = 0; this.data = null; this.skeleton = null; this.bounds = null; this.atlas?.dispose(); this.pages.clear(); this.textureRequests.clear(); this.regionMeshes = new Map(); this.regionRects = new Map(); this.contourCache = new Map();
     const isJson = descriptor.skeletonName.toLowerCase().endsWith('.json');
     const bytes = new Uint8Array(descriptor.skeletonBytes);
     const source = isJson ? JSON.parse(new TextDecoder().decode(bytes).replace(/^\uFEFF/, '')) : bytes;
@@ -56,6 +57,8 @@ export class SpinePreview {
     this.renderer?.dispose(); this.renderer = new this.spine.SceneRenderer(this.canvas, this.gl, true);
     const atlas = new this.spine.TextureAtlas(descriptor.atlasText); this.atlas = atlas;
     fixAtlasRotations(atlas);
+    const regions = atlas.regions.map(regionRect);
+    for (const r of regions) this.regionRects.set(regionKey(r.page, r.name), r);
     const loader = new this.spine.AtlasAttachmentLoader(atlas);
     const parser = isJson ? new this.spine.SkeletonJson(loader) : new this.spine.SkeletonBinary(loader);
     try {
@@ -65,13 +68,14 @@ export class SpinePreview {
     }
     if (this.data.version && this.data.version !== version) throw Error('骨骼文件头版本与解析结果不一致：' + version + ' / ' + this.data.version + '。');
     fixQuadRotations(this.data, this.spine.RegionAttachment);
+    this.regionMeshes = collectRegionMeshes(this.data);
     await this.refreshTextures(descriptor);
     this.skeleton = new this.spine.Skeleton(this.data); this.animationState = new this.spine.AnimationState(new this.spine.AnimationStateData(this.data));
     let type; try { const config = JSON.parse(descriptor.manifestText); type = (Array.isArray(config) ? config[0] : config).type; } catch {}
     const animation = this.data.animations.find(a => a.name === (initialAnimation || type)) || this.data.animations[0];
     this.setAnimation(animation?.name || '', false);
     if (prevView) this.restoreView(prevView); else this.fit();
-    return { animations: this.data.animations.map(a => ({ name: a.name, duration: a.duration })), skins: this.data.skins.map(s => s.name), regions: atlas.regions.map(regionRect), version: this.data.version, animation: this.animation, device: this.device, hardware: this.hardware };
+    return { animations: this.data.animations.map(a => ({ name: a.name, duration: a.duration })), skins: this.data.skins.map(s => s.name), regions, version: this.data.version, animation: this.animation, device: this.device, hardware: this.hardware };
   }
   async refreshTextures(descriptor, onlyPage) {
     this.hidden = new Set((descriptor.hiddenParts || []).map(r => JSON.stringify([r.page, r.name])));
@@ -90,7 +94,22 @@ export class SpinePreview {
       page.setTexture(texture); old?.dispose();
       const sample = document.createElement('canvas'); sample.width = page.width; sample.height = page.height; const ctx = sample.getContext('2d', { willReadFrequently: true }); ctx.drawImage(image, 0, 0);
       this.pages.set(page.name, { image, pixels: ctx.getImageData(0, 0, page.width, page.height).data, width: page.width, height: page.height });
+      this.contourCache.clear();
     })); this.invalidate();
+  }
+  regionContour(regionOrPage, maybeName) {
+    const pageName = typeof regionOrPage === 'string' ? regionOrPage : regionOrPage?.page;
+    const regionName = typeof regionOrPage === 'string' ? maybeName : regionOrPage?.name;
+    if (!pageName || !regionName) return null;
+    const key = regionKey(pageName, regionName);
+    if (this.contourCache?.has(key)) return this.contourCache.get(key);
+    const region = typeof regionOrPage === 'object' && Number.isFinite(regionOrPage.x)
+      ? regionOrPage
+      : this.regionRects?.get(key);
+    if (!region) return null;
+    const contour = extractRegionContour(region, this.pages.get(pageName), this.regionMeshes?.get(key));
+    this.contourCache?.set(key, contour);
+    return contour;
   }
   async loadTimelineAsset(id, key, scale) {
     const folder = `cutscene-assets/${id}/${key}/`;
@@ -308,7 +327,29 @@ export class SpinePreview {
           const v = draw.vertices, points = []; for (let i = 0; i < v.length; i += 2) { const point = camera.worldToScreen(new this.spine.Vector3(v[i], v[i + 1], 0), width, height); points.push({ x: point.x, y: height - point.y }); }
           if (!points.length) continue;
           if (this.mesh) { ctx.setLineDash([]); ctx.beginPath(); for (let i = 0; i < draw.triangles.length; i += 3) { const p = draw.triangles.slice(i, i + 3).map(index => points[index]); ctx.moveTo(p[0].x, p[0].y); ctx.lineTo(p[1].x, p[1].y); ctx.lineTo(p[2].x, p[2].y); ctx.closePath(); } ctx.stroke(); }
-          else { const xs = points.map(p => p.x), ys = points.map(p => p.y); ctx.setLineDash([4, 3]); ctx.strokeRect(Math.min(...xs), Math.min(...ys), Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)); }
+          else {
+            const contour = this.regionContour(draw.page, draw.region);
+            const worldLoops = contour && mapContourToWorld(contour.polygons, draw, this.pages.get(draw.page));
+            ctx.setLineDash([4, 3]);
+            ctx.beginPath();
+            if (worldLoops) {
+              for (const loop of worldLoops) {
+                for (let i = 0; i < loop.length; i++) {
+                  const pt = camera.worldToScreen(new this.spine.Vector3(loop[i].x, loop[i].y, 0), width, height);
+                  const sx = pt.x, sy = height - pt.y;
+                  if (i === 0) ctx.moveTo(sx, sy);
+                  else ctx.lineTo(sx, sy);
+                }
+                ctx.closePath();
+              }
+            } else {
+              for (const [a, b] of meshBoundaryEdges(draw.triangles)) {
+                ctx.moveTo(points[a].x, points[a].y);
+                ctx.lineTo(points[b].x, points[b].y);
+              }
+            }
+            ctx.stroke();
+          }
         }
       }
       this.onFrame?.({ time: this.time, duration: this.duration(), zoom: this.zoom, resolution: [pixelWidth, pixelHeight], playing: this.playing, speed: this.speed });
