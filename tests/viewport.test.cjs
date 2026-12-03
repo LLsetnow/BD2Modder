@@ -325,6 +325,7 @@ test('returning from playback mode preserves current animation and timestamp (bo
     playbackMode: false,
     data,
     skeleton,
+    animationState: { tracks: [] },
     setPlaying() {},
     setTimeline(v) { this.timeline = v; if (!v) this.seek(0); },
     setAnimation(name) { this.animation = name; this.time = 0; },
@@ -349,6 +350,21 @@ test('returning from playback mode preserves current animation and timestamp (bo
   assert.equal(playback.enabled, false);
   assert.equal(fakePreview.animation, 'loop_part');
   assert.ok(Math.abs(fakePreview.time - 1.35) < 1e-6);
+
+  // Track 1/2 overlay reaction (e.g. dating mix animation) overrides base Track 0 idle
+  playback.enabled = true;
+  playback.savedAnimation = 'intro';
+  fakePreview.animation = 'intro';
+  fakePreview.time = 2.0;
+  fakePreview.animationState.tracks = [
+    { animation: { name: 'intro' }, getAnimationTime: () => 2.0 },
+    { animation: { name: 'loop_part' }, getAnimationTime: () => 0.72 }
+  ];
+  await playback.toggle();
+  assert.equal(playback.enabled, false);
+  assert.equal(fakePreview.animation, 'loop_part');
+  assert.ok(Math.abs(fakePreview.time - 0.72) < 1e-6);
+  fakePreview.animationState.tracks = [];
 
   playback.enabled = true;
   playback.savedAnimation = 'idle';

@@ -100,13 +100,24 @@ export class Playback {
     } else {
       const descriptor = this.descriptor;
       const saved = this.savedAnimation;
-      const timelinePose = this.preview.timeline ? this.skill.activePose?.(this.preview.time) : null;
-      const targetAnimation = this.preview.timeline
-        ? (timelinePose ? timelinePose.animation : (saved || ''))
-        : (this.preview.animation ?? saved ?? '');
-      const targetTime = this.preview.timeline
-        ? (timelinePose ? timelinePose.time : 0)
-        : (this.preview.time || 0);
+      let targetAnimation = this.preview.animation ?? saved ?? '';
+      let targetTime = this.preview.time || 0;
+      if (this.preview.timeline) {
+        const timelinePose = this.skill.activePose?.(this.preview.time);
+        targetAnimation = timelinePose ? timelinePose.animation : (saved || '');
+        targetTime = timelinePose ? timelinePose.time : 0;
+      } else {
+        const tracks = this.preview.animationState?.tracks || [];
+        for (let i = tracks.length - 1; i >= 0; i--) {
+          const entry = tracks[i];
+          const name = entry?.animation?.name;
+          if (name && this.preview.data?.findAnimation(name)) {
+            targetAnimation = name;
+            targetTime = typeof entry.getAnimationTime === 'function' ? entry.getAnimationTime() : (entry.trackTime || 0);
+            break;
+          }
+        }
+      }
       this.clear();
       this.descriptor = descriptor;
       this.description = describePlayback(descriptor, null);
