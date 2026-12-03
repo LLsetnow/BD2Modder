@@ -50,14 +50,14 @@
           <div class="stage-tool-actions"><button class="button compact subtle" id="mesh-toggle" aria-pressed="false" title="显示已选部件的真实三角形网格">网格</button><button class="button compact subtle" id="fit-button" title="将作品适应画布">适应 <span class="key-hint">0</span></button><button class="button compact icon-button" id="inspector-toggle" aria-label="展开或收起检查器" aria-expanded="true" title="检查器">▥</button></div>
         </div>
         <div class="viewports" id="viewports">
-          <div class="viewport scene-viewport" id="scene-viewport" tabindex="0" aria-label="角色预览，点击部件选择，拖动画布平移">
+          <div class="viewport scene-viewport" id="scene-viewport" tabindex="0" aria-label="角色预览，滚轮围绕指针缩放，点击部件选择，拖动画布平移" title="滚轮以指针位置缩放 · 拖动平移 · 双击适应画布">
             <div class="viewport-caption"><span>SCENE</span><span>点击定位部件</span></div>
             <canvas id="scene-canvas" aria-label="Spine 实时预览"></canvas><canvas id="scene-overlay" aria-hidden="true"></canvas>
             <div class="canvas-empty" id="canvas-empty"><span class="empty-symbol">＋</span><h2>开始制作你的 MOD</h2><p>打开 MOD 文件夹、.modfile 或 ZIP，从原始图集实时预览。</p><button class="button primary" data-action="open">打开 MOD</button></div>
             <div class="state-mask" id="loading-mask" hidden><div class="spinner"></div><span>正在读取 MOD…</span></div>
             <div class="viewport-bottom"><span id="scene-state">选区定位已开启</span><span id="render-resolution">—</span></div>
           </div>
-          <div class="viewport atlas-viewport" id="atlas-viewport">
+          <div class="viewport atlas-viewport" id="atlas-viewport" title="滚轮以指针位置缩放 · 拖动平移 · 双击适应画布">
             <div class="viewport-caption"><span>ATLAS</span><label><select id="atlas-select" aria-label="选择贴图页"></select></label></div>
             <div class="atlas-sheet" id="atlas-sheet"><img id="atlas-image" draggable="false" alt="当前 MOD 的原始贴图图集"><svg id="atlas-overlay" aria-hidden="true"></svg></div>
             <div class="viewport-bottom"><span id="atlas-size">—</span><span>原始贴图</span></div>

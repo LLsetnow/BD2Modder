@@ -169,6 +169,16 @@ function renderAtlas() {
 function updateAtlasTransform() { $('#atlas-sheet').style.transform = `translate(calc(-50% + ${state.atlasPan.x}px),calc(-50% + ${state.atlasPan.y}px)) scale(${state.atlasZoom})`; updateZoom(); }
 function updateZoom() { $('#zoom-value').textContent = Math.round((state.target === 'atlas' ? state.atlasZoom : preview?.zoom || 1) * 100) + '%'; $('#zoom-value').title = (state.target === 'atlas' ? '图集' : '角色') + '缩放 · 点击适应'; }
 function zoom(amount) { if (state.target === 'atlas') { state.atlasZoom = Math.max(.05, state.atlasZoom + amount); updateAtlasTransform(); } else preview?.setZoom(preview.zoom + amount); updateZoom(); }
+function zoomAtPointer(target, event, viewport) {
+  const bounds = viewport.getBoundingClientRect(), x = event.clientX - bounds.left, y = event.clientY - bounds.top;
+  const factor = Math.exp(-event.deltaY * .0015);
+  if (target === 'atlas') {
+    const oldZoom = state.atlasZoom, nextZoom = Math.max(.05, Math.min(32, oldZoom * factor)), ratio = nextZoom / oldZoom;
+    state.atlasPan = { x: (1 - ratio) * (x - bounds.width / 2) + ratio * state.atlasPan.x, y: (1 - ratio) * (y - bounds.height / 2) + ratio * state.atlasPan.y };
+    state.atlasZoom = nextZoom; updateAtlasTransform();
+  } else preview?.setZoomAt(preview.zoom * factor, x, y, bounds.width, bounds.height);
+  updateZoom();
+}
 function fit() { if (state.target === 'atlas') { state.atlasZoom = 1; state.atlasPan = { x: 0, y: 0 }; updateAtlasTransform(); } else preview?.fit(); updateZoom(); }
 let lastFrameUI = 0, lastVisibleCheck = 0;
 function updateFrame(frame) {
@@ -227,7 +237,7 @@ function setupPointer(id, target) {
   viewport.addEventListener('pointermove', event => { if (!drag) return; const dx = event.clientX - drag.x, dy = event.clientY - drag.y; if (Math.abs(dx) + Math.abs(dy) > 4) drag.moved = true; if (!drag.moved) return; if (target === 'atlas') { state.atlasPan = { x: drag.pan.x + dx, y: drag.pan.y + dy }; updateAtlasTransform(); } else { preview.pan = { x: drag.pan.x + dx, y: drag.pan.y + dy }; preview.invalidate(); } });
   viewport.addEventListener('pointerup', event => { if (!drag) return; if (!drag.moved) { let name; if (target === 'scene') { const b = viewport.getBoundingClientRect(); name = preview.pick(event.clientX - b.left, event.clientY - b.top); } else { const b = $('#atlas-sheet').getBoundingClientRect(), page = preview.pages.get(state.page); const x = (event.clientX - b.left) / b.width * page.width, y = (event.clientY - b.top) / b.height * page.height; name = [...state.info.regions].reverse().find(r => r.page === state.page && x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height)?.name; } if (name) select(name, event.ctrlKey || event.metaKey); } drag = null; if (viewport.hasPointerCapture(event.pointerId)) viewport.releasePointerCapture(event.pointerId); });
   viewport.addEventListener('pointercancel', () => drag = null);
-  viewport.addEventListener('wheel', event => { if (!state.ready || event.target.closest('select')) return; event.preventDefault(); state.target = target; zoom(event.deltaY < 0 ? .1 : -.1); }, { passive: false });
+  viewport.addEventListener('wheel', event => { if (!state.ready || event.target.closest('select')) return; event.preventDefault(); state.target = target; zoomAtPointer(target, event, viewport); }, { passive: false });
   viewport.addEventListener('dblclick', () => { state.target = target; fit(); });
 }
 $$('[data-action]').forEach(button => button.onclick = () => guard(async () => { const action = button.dataset.action; if (action === 'open') openChooser(); else if (action === 'export') exportDialog(); else if (action === 'undo') await refresh(await window.bd.undo(false)); else if (action === 'connection') await connectionDialog(); else if (action === 'settings') await settingsPage.show(); }));

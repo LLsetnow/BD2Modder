@@ -91,6 +91,20 @@ export class SpinePreview {
   seek(time) { this.time = Math.max(0, Math.min(this.duration(), time)); const entry = this.animationState?.getCurrent(0); if (entry) entry.trackTime = this.time; this.skeleton?.setToSetupPose(); if (this.skeleton) { this.animationState.apply(this.skeleton); if (this.spine.Physics) this.skeleton.updateWorldTransform(this.spine.Physics.reset); else this.skeleton.updateWorldTransform(); } this.invalidate(); }
   setPlaying(value) { this.playing = Boolean(value && this.duration()); this.last = 0; this.invalidate(); }
   setZoom(value) { if (Number.isFinite(value)) this.zoom = Math.max(.05, value); this.invalidate(); }
+  setZoomAt(value, x, y, width, height) {
+    if (!Number.isFinite(value) || !this.bounds || !width || !height) return;
+    const nextZoom = Math.max(.05, Math.min(32, value));
+    const camera = this.renderer.camera;
+    const anchor = camera.screenToWorld(new this.spine.Vector3(x, height - y, 0), width, height);
+    const bounds = this.bounds, centerX = this.focus?.x ?? bounds.x + bounds.width / 2, centerY = this.focus?.y ?? bounds.y + bounds.height / 2;
+    const nextScale = Math.min(width / bounds.width, height / bounds.height) * .88 * nextZoom;
+    this.pan = {
+      x: x - width / 2 - (anchor.x - centerX) * nextScale,
+      y: y - height / 2 + (anchor.y - centerY) * nextScale
+    };
+    this.zoom = nextZoom;
+    this.invalidate();
+  }
   fit() { if (!this.skeleton) return; this.focus = null; const offset = new this.spine.Vector2(), size = new this.spine.Vector2(); this.skeleton.getBounds(offset, size, []); this.bounds = { x: offset.x, y: offset.y, width: Math.max(size.x, 1), height: Math.max(size.y, 1) }; this.zoom = 1; this.pan = { x: 0, y: 0 }; this.invalidate(); }
   locate(name) { const draws = this.geometry().filter(d => d.region === name); if (!draws.length) return false; const v = draws.flatMap(d => [...d.vertices]), xs = v.filter((_, i) => i % 2 === 0), ys = v.filter((_, i) => i % 2); this.focus = { x: (Math.min(...xs) + Math.max(...xs)) / 2, y: (Math.min(...ys) + Math.max(...ys)) / 2 }; this.pan = { x: 0, y: 0 }; this.setZoom(Math.max(this.zoom, 2)); return true; }
   geometry(includeHidden = false) {
