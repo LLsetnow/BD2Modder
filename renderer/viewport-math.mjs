@@ -138,3 +138,26 @@ export function fitBoundsFromDraws(draws, pages) {
   const result = unionBoxes(kept.length ? kept : items);
   return { x: result.minX, y: result.minY, width: Math.max(result.width, 1), height: Math.max(result.height, 1) };
 }
+
+export function expandBoundsWithFitPoints(bounds, points) {
+  if (!bounds) return null;
+  if (!points?.length) return bounds;
+  const padX = Math.max(bounds.width * 0.35, 20);
+  const padY = Math.max(bounds.height * 0.35, 20);
+  const minAllowedX = bounds.x - padX;
+  const maxAllowedX = bounds.x + bounds.width + padX;
+  const minAllowedY = bounds.y - padY;
+  const maxAllowedY = bounds.y + bounds.height + padY;
+
+  let x = bounds.x, y = bounds.y;
+  let right = bounds.x + bounds.width, top = bounds.y + bounds.height;
+  for (const point of points) {
+    if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) continue;
+    if (point.x < minAllowedX || point.x > maxAllowedX || point.y < minAllowedY || point.y > maxAllowedY) continue;
+    x = Math.min(x, point.x);
+    y = Math.min(y, point.y);
+    right = Math.max(right, point.x);
+    top = Math.max(top, point.y);
+  }
+  return { x, y, width: Math.max(right - x, 1), height: Math.max(top - y, 1) };
+}

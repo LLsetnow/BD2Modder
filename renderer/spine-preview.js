@@ -2,7 +2,7 @@ import * as spine41 from '@esotericsoftware/spine-webgl';
 import * as spine42 from 'spine-webgl-42';
 import { fixAtlasRotations, fixQuadRotations, regionRect } from './spine-compat.mjs';
 import { assetUrl } from './playback-assets.js';
-import { fitBoundsFromDraws, zoomAroundPoint } from './viewport-math.mjs';
+import { expandBoundsWithFitPoints, fitBoundsFromDraws, zoomAroundPoint } from './viewport-math.mjs';
 
 function readVarint(bytes, cursor) {
   let value = 0, shift = 0;
@@ -201,23 +201,22 @@ export class SpinePreview {
   computeFitBounds() {
     if (!this.skeleton) return null;
     const fitted = fitBoundsFromDraws(this.geometry(false, true), this.pages);
-    let x, y, right, top;
+    let base;
     if (fitted) {
-      x = fitted.x; y = fitted.y; right = fitted.x + fitted.width; top = fitted.y + fitted.height;
+      base = fitted;
     } else {
       const offset = new this.spine.Vector2(), size = new this.spine.Vector2();
       this.skeleton.getBounds(offset, size, []);
-      x = Number.isFinite(offset.x) ? offset.x : 0;
-      y = Number.isFinite(offset.y) ? offset.y : 0;
-      right = x + (Number.isFinite(size.x) ? Math.max(size.x, 1) : 1);
-      top = y + (Number.isFinite(size.y) ? Math.max(size.y, 1) : 1);
+      const x = Number.isFinite(offset.x) ? offset.x : 0;
+      const y = Number.isFinite(offset.y) ? offset.y : 0;
+      base = {
+        x,
+        y,
+        width: Number.isFinite(size.x) ? Math.max(size.x, 1) : 1,
+        height: Number.isFinite(size.y) ? Math.max(size.y, 1) : 1
+      };
     }
-    for (const point of this.fitPoints?.() || []) {
-      if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) continue;
-      x = Math.min(x, point.x); y = Math.min(y, point.y);
-      right = Math.max(right, point.x); top = Math.max(top, point.y);
-    }
-    return { x, y, width: Math.max(right - x, 1), height: Math.max(top - y, 1) };
+    return expandBoundsWithFitPoints(base, this.fitPoints?.());
   }
   fit() {
     if (!this.skeleton) return;

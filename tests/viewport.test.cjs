@@ -68,6 +68,20 @@ test('fitBoundsFromDraws ignores large black backgrounds (texture or tint) while
   assert.deepEqual(fitBoundsFromDraws(draws5, pages), { x: -500, y: -500, width: 1000, height: 1000 });
 });
 
+test('expandBoundsWithFitPoints includes nearby interaction points and ignores distant outliers', async () => {
+  const { expandBoundsWithFitPoints } = await import('../renderer/viewport-math.mjs');
+  const subject = { x: -100, y: -200, width: 200, height: 400 };
+  const points = [
+    { x: 0, y: 0 },
+    { x: 120, y: 210 },      // slightly outside subject, within margin -> included
+    { x: -1800, y: 900 },    // far left outlier -> ignored
+    { x: 2200, y: 400 },     // far right outlier -> ignored
+    { x: 50, y: -2600 },     // far bottom outlier -> ignored
+    { x: NaN, y: Infinity }  // non-finite -> ignored
+  ];
+  assert.deepEqual(expandBoundsWithFitPoints(subject, points), { x: -100, y: -200, width: 220, height: 410 });
+});
+
 test('zoomAroundPoint preserves cursor anchor in both Spine scene camera and atlas coordinates', async () => {
   const { zoomAroundPoint, wheelZoomFactor } = await import('../renderer/viewport-math.mjs');
 
