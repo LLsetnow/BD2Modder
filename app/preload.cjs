@@ -4,7 +4,9 @@ const call = async (channel, payload) => { const result = await ipcRenderer.invo
 contextBridge.exposeInMainWorld('bd', Object.freeze({
   isMac: process.platform === 'darwin',
   boot: () => call('bd:boot'),
+  rendererReady: () => call('bd:renderer-ready'),
   open: kind => call('bd:open', kind),
+  sceneGroup: id => call('bd:scene-group', id),
   recent: index => call('bd:recent', index),
   save: asNew => call('bd:save', Boolean(asNew)),
   edit: payload => call('bd:edit', payload),
@@ -24,6 +26,7 @@ contextBridge.exposeInMainWorld('bd', Object.freeze({
   applyGeneration: id => call('bd:apply-generation', id),
   discardGeneration: () => call('bd:discard-generation'),
   onProgress: callback => { const listener = (_event, message) => callback(message); ipcRenderer.on('bd:progress', listener); return () => ipcRenderer.removeListener('bd:progress', listener); },
+  onOpenProject: callback => { const listener = (_event, descriptor) => callback(descriptor); ipcRenderer.on('bd:open-project', listener); return () => ipcRenderer.removeListener('bd:open-project', listener); },
   onCommand: callback => { const listener = (_event, command) => callback(command); ipcRenderer.on('bd:command', listener); return () => ipcRenderer.removeListener('bd:command', listener); },
   onZoomChanged: callback => { const listener = (_event, zoom) => callback(zoom); ipcRenderer.on('bd:zoom-changed', listener); return () => ipcRenderer.removeListener('bd:zoom-changed', listener); },
   diagnostics: value => call('bd:diagnostics', value)

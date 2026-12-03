@@ -48,7 +48,7 @@ export class SettingsPage {
               </div><p class="help-text">保存到原目录前会检查外部修改，并自动备份原文件。</p>
             </section>
             <section id="settings-pane-about" data-settings-pane="about" role="tabpanel" aria-labelledby="settings-tab-about" hidden>
-              <div class="settings-card"><h3>BD Modder</h3><p class="settings-card-intro">Brown Dust MOD 图集编辑与 Spine 动画预览。</p><dl class="settings-about"><div><dt>应用版本</dt><dd id="settings-version">—</dd></div><div><dt>运行模式</dt><dd id="settings-runtime">Electron 桌面版</dd></div><div><dt>骨骼支持</dt><dd>Spine 4.1</dd></div><div><dt>渲染环境</dt><dd id="settings-device">打开 MOD 后显示</dd></div></dl></div>
+              <div class="settings-card"><h3>BD Modder</h3><p class="settings-card-intro">Brown Dust MOD 图集编辑与 Spine 动画预览。</p><dl class="settings-about"><div><dt>应用版本</dt><dd id="settings-version">—</dd></div><div><dt>运行模式</dt><dd id="settings-runtime">Electron 桌面版</dd></div><div><dt>骨骼支持</dt><dd>Spine 4.1 / 4.2</dd></div><div><dt>渲染环境</dt><dd id="settings-device">打开 MOD 后显示</dd></div></dl></div>
             </section>
           </div>
         </div>

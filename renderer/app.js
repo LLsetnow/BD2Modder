@@ -63,29 +63,62 @@ function status(result) {
   $('.save-button').disabled = !dirty && !state.project.temporary; $('[data-action="undo"]').disabled = !result.undo; document.title = `${dirty ? '● ' : ''}${state.project.name} — BD Modder`; syncSettings();
 }
 function setControls(ready) { state.ready = ready; for (const selector of ['#play-button', '#step-back', '#step-forward', '#timeline-range', '#animation-select', '#skin-select', '#fit-button', '#zoom-in', '#zoom-out', '#mesh-toggle', '#replace-page', '#export-page', '[data-action="export"]']) $(selector).disabled = !ready; renderProperties(); }
+function syncSceneSelector(scene) {
+  const select = $('#scene-group-select');
+  select.closest('label').hidden = !scene;
+  select.replaceChildren(...(scene?.groups ?? []).map(group =>
+    new Option(`姿势 ${group.id} · ${group.animation}`, String(group.id))));
+  if (scene) select.value = String(scene.groupId);
+}
+
+async function switchSceneGroup(id) {
+  const select = $('#scene-group-select');
+  select.disabled = true;
+  try {
+    const result = await window.bd.sceneGroup(id);
+    if (!result) return;
+    if (result.skeletonBytes) {
+      await openDescriptor(result);
+      return;
+    }
+    state.project.scene = result.scene;
+    const group = result.scene.groups.find(group => group.id === result.scene.groupId);
+    if (group.animation && preview.data.findAnimation(group.animation)) {
+      preview.setAnimation(group.animation);
+      $('#animation-select').value = preview.animation;
+      renderLibrary();
+      renderProperties();
+    }
+  } finally {
+    syncSceneSelector(state.project?.scene);
+    select.disabled = false;
+  }
+}
 async function openDescriptor(descriptor) {
   if (!descriptor) return; if (descriptor.error) throw Error(descriptor.error); if (!preview) throw Error('WebGL 渲染器不可用。');
   setControls(false); $('#loading-mask').hidden = false; $('#canvas-empty').hidden = true; $('#status-message').textContent = '读取骨骼与原始图集…';
+  syncSceneSelector(null);
   try {
     const start = performance.now(); partMenu.close(); state.project = descriptor; state.selected.clear(); state.thumbnails.clear();
     if (state.settings && !descriptor.temporary) state.settings.recent = [descriptor.root, ...state.settings.recent.filter(p => p !== descriptor.root)].slice(0, 12);
-    state.info = await preview.load(descriptor); state.page = state.info.regions[0]?.page || descriptor.pages[0].name;
+    const group = descriptor.scene?.groups.find(group => group.id === descriptor.scene.groupId);
+    state.info = await preview.load(descriptor, descriptor.initialAnimation || group?.animation); state.page = state.info.regions[0]?.page || descriptor.pages[0].name;
     preview.selected = state.selected;
-    $('#project-title').textContent = descriptor.name; $('#asset-title').textContent = descriptor.name; $('#file-summary').textContent = `${descriptor.fileCount} 个文件 · ${(descriptor.totalBytes / 1048576).toFixed(1)} MiB`;
+    $('#project-title').textContent = descriptor.scene?.id ?? descriptor.name; $('#asset-title').textContent = descriptor.name; $('#file-summary').textContent = `${descriptor.fileCount} 个文件 · ${(descriptor.totalBytes / 1048576).toFixed(1)} MiB`;
     $('#spine-version').textContent = 'Spine ' + state.info.version; $('#part-count').textContent = state.info.regions.length; $('#texture-page-count').textContent = descriptor.pages.length;
     $('#render-backend').textContent = state.info.hardware ? 'GPU · WebGL' : 'WebGL · 软件渲染'; $('#render-backend').title = state.info.device;
     $('#animation-select').replaceChildren(...[new Option('绑定姿态', ''), ...state.info.animations.map(a => new Option(a.name, a.name))]); $('#animation-select').value = state.info.animation;
     $('#skin-select').replaceChildren(...state.info.skins.map(s => new Option(s, s))); $('#skin-select').value = preview.skeleton.skin?.name || state.info.skins[0] || '';
     $('#atlas-select').replaceChildren(...descriptor.pages.map(p => new Option(p.name, p.name))); state.atlasZoom = 1; state.atlasPan = { x: 0, y: 0 };
-    setControls(true); status(descriptor); renderLibrary(); renderProperties(); renderAtlas();
+    setControls(true); syncSceneSelector(descriptor.scene); status(descriptor); renderLibrary(); renderProperties(); renderAtlas();
     const loadMs = Math.round(performance.now() - start); $('#status-message').textContent = `已载入 · ${loadMs} ms · 原始图集实时渲染`;
-    await window.bd.diagnostics({ loaded: true, project: descriptor.name, version: state.info.version, animations: state.info.animations.length, regions: state.info.regions.length, pages: descriptor.pages.length, hiddenParts: descriptor.hiddenParts.length, maskedPages: new Set(descriptor.hiddenParts.map(r => r.page)).size, device: state.info.device, hardware: state.info.hardware, loadMs, renderer: 'Spine WebGL 4.1' });
-  } catch (error) { state.project = null; state.info = null; $('#canvas-empty').hidden = false; setControls(false); throw error; }
+    await window.bd.diagnostics({ loaded: true, project: descriptor.name, version: state.info.version, animations: state.info.animations.length, regions: state.info.regions.length, pages: descriptor.pages.length, hiddenParts: descriptor.hiddenParts.length, maskedPages: new Set(descriptor.hiddenParts.map(r => r.page)).size, device: state.info.device, hardware: state.info.hardware, loadMs, renderer: 'Spine WebGL ' + state.info.version.split('.').slice(0, 2).join('.') });
+  } catch (error) { state.project = null; state.info = null; syncSceneSelector(null); $('#canvas-empty').hidden = false; setControls(false); throw error; }
   finally { $('#loading-mask').hidden = true; }
 }
 async function open(kind) { closeModal(); await openDescriptor(await window.bd.open(kind)); }
 function openChooser() {
-  modal('打开 MOD', '<p>选择一份包含骨骼、atlas 和纹理的 MOD。</p><div class="dialog-options"><button class="choice-button" id="open-folder"><strong>打开 MOD 文件夹</strong><small>直接编辑现有素材，保存时自动备份。</small></button><button class="choice-button" id="open-modfile"><strong>打开 .modfile</strong><small>读取描述文件所在目录的完整素材。</small></button><button class="choice-button" id="open-zip"><strong>导入 ZIP</strong><small>解压到工作区，编辑完成后另存或导出。</small></button></div>' + (state.settings?.recent?.length ? '<h3 class="recent-heading">最近打开</h3><div class="recent-list">' + state.settings.recent.map((p, i) => `<button class="choice-button" data-recent="${i}" title="${escape(p)}">${escape(p.split(/[\\/]/).at(-1))}</button>`).join('') + '</div>' : ''), [{ label: '取消', run: closeModal }]);
+  modal('打开素材', '<div class="dialog-options"><button class="choice-button" id="open-folder"><strong>打开素材文件夹</strong><small>选择单个 MOD 或包含场景配置的文件夹。</small></button><button class="choice-button" id="open-modfile"><strong>打开 .modfile 或 .prefab.json</strong><small>读取 MOD 描述或 Spine 场景的姿势组。</small></button><button class="choice-button" id="open-zip"><strong>导入 ZIP</strong><small>解压到工作区，编辑完成后另存或导出。</small></button></div>' + (state.settings?.recent?.length ? '<h3 class="recent-heading">最近打开</h3><div class="recent-list">' + state.settings.recent.map((p, i) => `<button class="choice-button" data-recent="${i}" title="${escape(p)}">${escape(p.split(/[\\/]/).at(-1))}</button>`).join('') + '</div>' : ''), [{ label: '取消', run: closeModal }]);
   $('#open-folder').onclick = () => guard(() => open('folder')); $('#open-modfile').onclick = () => guard(() => open('file')); $('#open-zip').onclick = () => guard(() => open('zip'));
   $$('[data-recent]').forEach(b => b.onclick = () => guard(async () => { closeModal(); await openDescriptor(await window.bd.recent(Number(b.dataset.recent))); }));
 }
@@ -204,6 +237,7 @@ $$('[data-view]').forEach(b => b.onclick = () => setView(b.dataset.view));
 $$('[data-filter]').forEach(b => b.onclick = () => { state.filter = b.dataset.filter; $$('[data-filter]').forEach(el => el.setAttribute('aria-selected', String(el === b))); renderLibrary(); });
 $('#part-search').oninput = event => { state.search = event.target.value.toLowerCase().trim(); renderLibrary(); };
 $('#clear-selection').onclick = () => { state.selected.clear(); renderLibrary(); renderProperties(); renderAtlas(); preview?.invalidate(); };
+$('#scene-group-select').onchange = event => guard(() => switchSceneGroup(Number(event.target.value)));
 $('#animation-select').onchange = event => { preview.setAnimation(event.target.value); renderLibrary(); renderProperties(); };
 $('#skin-select').onchange = event => { preview.setSkin(event.target.value); renderLibrary(); renderProperties(); };
 $('#atlas-select').onchange = event => { state.page = event.target.value; state.atlasZoom = 1; state.atlasPan = { x: 0, y: 0 }; renderAtlas(); };
@@ -245,4 +279,8 @@ if (isMac) {
   for (const hint of $$('[data-primary-key]')) hint.textContent = '⌘';
   for (const button of $$('.interface-zoom button[title]')) button.title = button.title.replaceAll('Ctrl', '⌘');
 }
-guard(async () => { const boot = await window.bd.boot(); state.settings = boot.settings; state.version = boot.version; updateInterfaceZoom(); settingsStatus(); setShortcutHints(state.settings.shortcuts); if (boot.project) await openDescriptor(boot.project); });
+window.bd.onOpenProject(async descriptor => {
+  await guard(() => openDescriptor(descriptor));
+  await window.bd.rendererReady();
+});
+guard(async () => { const boot = await window.bd.boot(); state.settings = boot.settings; state.version = boot.version; updateInterfaceZoom(); settingsStatus(); setShortcutHints(state.settings.shortcuts); if (boot.project) await openDescriptor(boot.project); }).then(() => window.bd.rendererReady());

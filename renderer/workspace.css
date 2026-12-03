@@ -1,18 +1,27 @@
 :root {
   color-scheme: dark;
-  --base: #181c23; --panel: #222832; --canvas: #1b2028; --raised: #2b333e;
-  --text: #eae8e2; --accent: #8db2e4; --muted: #a1a8b2; --quiet: #737d8b;
-  --line: color-mix(in srgb, var(--text) 9%, transparent);
-  --line-strong: color-mix(in srgb, var(--text) 17%, transparent);
-  --accent-soft: color-mix(in srgb, var(--accent) 12%, transparent);
+  /* Shared dark-1 palette from BD2ModManager and BD2ModPreview. */
+  --base: #12141d; --panel: #1a1d28; --canvas: #161924; --raised: #212534;
+  --text: #e0e4eb; --accent: #9881d9; --muted: #8e96ac; --quiet: #6b738a;
+  --text-muted: var(--quiet); --text-on-accent: #ffffff;
+  --border: #303547; --border-subtle: #232737; --border-default: #303547; --border-strong: #41475d;
+  --line: var(--border-subtle); --line-strong: var(--border-default);
+  --accent-soft: rgba(152, 129, 217, .15);
+  --atlas-hidden-bg: #252a38; --atlas-hidden-border: #8e96ac;
   --display: Bahnschrift, 'Microsoft YaHei UI', sans-serif;
   --body: 'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif;
   --part-height: 74px; --grid-dot: color-mix(in srgb, var(--text) 8%, transparent);
 }
 :root[data-theme="light"] {
-  color-scheme: light; --base: #eae8e2; --panel: #f3f2ed; --canvas: #dfded8; --raised: #fffefa;
-  --text: #222832; --muted: #606a77; --quiet: #78818c;
-  --accent: color-mix(in srgb, #8db2e4 67%, #222832);
+  /* Warm paper palette from BD2ModPreview light-1. */
+  color-scheme: light;
+  --base: #f0ece6; --panel: #e8e3dc; --canvas: #dfd9d1; --raised: #f9f6f1;
+  --text: #383532; --accent: #b85e4d; --muted: #6b6660; --quiet: #969089;
+  --text-muted: #969089; --text-on-accent: #fcfbf9;
+  --border: #d1cbc2; --border-subtle: #e1dbd3; --border-default: #d1cbc2; --border-strong: #b5afa6;
+  --line: var(--border-subtle); --line-strong: var(--border-strong);
+  --accent-soft: rgba(184, 94, 77, .08);
+  --atlas-hidden-bg: #d1cbc2; --atlas-hidden-border: #6b6660;
 }
 :root[data-density="compact"] { --part-height: 60px; }
 * { box-sizing: border-box; }
@@ -37,9 +46,8 @@ h3 { font-size: 14px; font-weight: 600; }
 .button:not(:disabled):active { transform: scale(.98); }
 .button.subtle { background: transparent; border-color: transparent; }
 .button.subtle:hover { border-color: transparent; background: var(--line); }
-.button.primary { background: var(--accent); border-color: var(--accent); color: #181c23; font-weight: 600; }
-.button.primary:not(:disabled):hover { background: color-mix(in srgb, var(--accent) 83%, #eae8e2); }
-:root[data-theme="light"] .button.primary { color: #fffefa; }
+.button.primary { background: var(--accent); border-color: var(--accent); color: var(--text-on-accent); font-weight: 600; }
+.button.primary:not(:disabled):hover { background: color-mix(in srgb, var(--accent) 83%, var(--text)); }
 .icon-button { width: 32px; min-height: 32px; padding: 4px; background: transparent; border-color: transparent; font-family: var(--display); font-size: 20px; line-height: 20px; }
 .button.compact { min-height: 30px; padding: 3px 9px; font-size: 12px; }
 .button.full { width: 100%; justify-content: space-between; }
@@ -223,8 +231,6 @@ dialog h2 { font-size: 24px; font-weight: 500; margin-bottom: 12px; }#dialog-con
 @media (max-width:759px) { .interface-zoom { gap: 1px; margin-left: 0; padding-left: 4px; }.interface-zoom .button { min-height: 28px; padding-inline: 6px; }.interface-zoom output { min-width: 36px; font-size: 10px; } }
 
 /* Readability pass for the desktop draft. */
-:root { --quiet: #8b95a3; }
-:root[data-theme="light"] { --quiet: #626d7b; }
 .part-info strong { font-size: 13px; }
 .part-info small { font-size: 11px; }
 .property-list > div, .help-text { font-size: 12px; }

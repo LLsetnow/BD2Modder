@@ -1,4 +1,4 @@
-// Spine 4.1's TS atlas/quad readers handle 90° packing specially but omit 270°/180°.
+// Spine TS atlas/quad readers handle 90° packing specially but omit 270°/180°.
 // Keep these extensions outside the dependency so installation remains reproducible.
 export function fixAtlasRotations(atlas) {
   for (const region of atlas.regions) if (region.degrees === 270) { region.u2 = (region.x + region.height) / region.page.width; region.v2 = (region.y + region.width) / region.page.height; }
