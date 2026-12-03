@@ -100,11 +100,19 @@ export class Playback {
     } else {
       const descriptor = this.descriptor;
       const saved = this.savedAnimation;
+      const timelinePose = this.preview.timeline ? this.skill.activePose?.(this.preview.time) : null;
+      const targetAnimation = this.preview.timeline
+        ? (timelinePose ? timelinePose.animation : (saved || ''))
+        : (this.preview.animation ?? saved ?? '');
+      const targetTime = this.preview.timeline
+        ? (timelinePose ? timelinePose.time : 0)
+        : (this.preview.time || 0);
       this.clear();
       this.descriptor = descriptor;
       this.description = describePlayback(descriptor, null);
       this.preview.setPlaying(false);
-      this.preview.setAnimation(saved || '');
+      this.preview.setAnimation(targetAnimation, false);
+      this.preview.seek(targetTime);
       this.hint('');
       this.refreshControls();
     }

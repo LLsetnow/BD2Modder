@@ -899,8 +899,42 @@ export function createSkillTimeline({
 		return true;
 	}
 
+  function activePose(atTime = time) {
+    if (!scene) return null;
+    const pick = (allowEnded: boolean) => {
+      let best: { clip: Scene['tracks'][number]['clips'][number]; name: string; trackIndex: number; duration: number } | null = null;
+      for (const track of scene!.tracks) {
+        const node = scene!.nodes[track.node];
+        if (node?.asset) continue;
+        const skeleton = skeletons.get(track.node);
+        if (!skeleton) continue;
+        const trackIndex = track.trackIndex ?? 0;
+        for (const clip of track.clips) {
+          if (clip.start > atTime) continue;
+          const active = atTime <= clip.start + clip.duration;
+          if (!allowEnded && !active && !clip.settings?.dontEndWithClip) continue;
+          const name = variantAnimation(skeleton.data, clip.name, version());
+          const anim = skeleton.data.findAnimation(name);
+          if (!anim) continue;
+          if (!best || trackIndex < best.trackIndex || (trackIndex === best.trackIndex && clip.start >= best.clip.start)) {
+            best = { clip, name, trackIndex, duration: anim.duration || 0 };
+          }
+        }
+      }
+      return best;
+    };
+    const best = pick(false) || pick(true);
+    if (!best) return null;
+    const elapsed = Math.min(Math.max(0, atTime - best.clip.start), best.clip.settings?.dontEndWithClip ? Infinity : best.clip.duration);
+    const rawTime = (best.clip.clipIn + elapsed) * best.clip.speed;
+    const localTime = best.duration > 0
+      ? (best.clip.loop ? ((rawTime % best.duration) + best.duration) % best.duration : Math.min(Math.max(0, rawTime), best.duration))
+      : 0;
+    return { animation: best.name, time: localTime };
+  }
+
   return {
-    load, draw, dispose,
+    load, draw, dispose, activePose,
     get duration() { return end; },
     get missingTracks() { return missingTracks; }
   };

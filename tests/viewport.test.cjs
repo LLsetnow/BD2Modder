@@ -251,3 +251,112 @@ test('SpinePreview preserves zoom and pan across animation/skin switches and pos
   assert.ok(Math.abs(restored.camX - captured.camX) < 1e-9);
   assert.ok(Math.abs(restored.camY - captured.camY) < 1e-9);
 });
+
+test('returning from playback mode preserves current animation and timestamp (both normal and skill timeline)', async () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const esbuild = require('esbuild');
+  const spine = await import('@esotericsoftware/spine-core');
+
+  const timelineSource = fs.readFileSync(path.join(__dirname, '../renderer/skill-timeline.ts'), 'utf8');
+  const compiled = esbuild.buildSync({
+    stdin: {
+      contents: timelineSource,
+      resolveDir: path.join(__dirname, '../renderer'),
+      loader: 'ts'
+    },
+    bundle: true,
+    write: false,
+    format: 'cjs',
+    platform: 'node'
+  });
+  const mod = { exports: {} };
+  new Function('exports', 'require', 'module', compiled.outputFiles[0].text)(mod.exports, require, mod);
+  const { createSkillTimeline } = mod.exports;
+
+  const atlas = new spine.TextureAtlas('page.png\nsize:16,16\nfilter:Linear,Linear\nbody\nbounds:0,0,16,16\n');
+  for (const page of atlas.pages) page.setTexture({ getImage: () => ({ width: 16, height: 16 }), setFilters() {}, setWraps() {}, dispose() {} });
+  const data = new spine.SkeletonJson(new spine.AtlasAttachmentLoader(atlas)).readSkeletonData({
+    skeleton: { spine: '4.1.24' },
+    bones: [{ name: 'root' }],
+    slots: [{ name: 'body', bone: 'root', attachment: 'body' }],
+    skins: [{ name: 'default', attachments: { body: { body: { width: 100, height: 100 } } } }],
+    animations: {
+      intro: { bones: { root: { translate: [{}, { time: 2, x: 10 }] } } },
+      loop_part: { bones: { root: { translate: [{}, { time: 2, x: 20 }] } } }
+    }
+  });
+  const skeleton = new spine.Skeleton(data);
+  const tl = createSkillTimeline({
+    backgroundEnabled: () => false,
+    version: () => 'v1',
+    invalidate() {},
+    warn() {},
+    loadAsset: async () => { throw Error('unexpected'); }
+  });
+  const ok = await tl.load('0001', {
+    duration: 5,
+    nodes: [{ path: 'char', asset: '', scale: { x: 1, y: 1 }, size: { x: 1, y: 1 } }],
+    curves: [],
+    tracks: [{
+      node: 0,
+      trackIndex: 0,
+      clips: [
+        { name: 'intro', start: 0, duration: 1.5, clipIn: 0, speed: 1 },
+        { name: 'loop_part', start: 1.5, duration: 3, clipIn: 0.25, speed: 1, loop: true }
+      ]
+    }]
+  }, { skeleton, spineRuntime: spine, sceneRenderer: { context: {} }, config: { premultipliedAlpha: true } });
+  assert.equal(ok, true);
+  assert.deepEqual(tl.activePose(0.8), { animation: 'intro', time: 0.8 });
+  const mid = tl.activePose(2.5);
+  assert.equal(mid.animation, 'loop_part');
+  assert.ok(Math.abs(mid.time - 1.25) < 1e-6);
+
+  const elements = new Map();
+  const stubEl = () => ({ dataset: {}, closest: () => ({ hidden: false }), setAttribute() {}, getAttribute: () => null, replaceChildren() {}, removeAttribute() {} });
+  globalThis.document = { getElementById: id => { if (!elements.has(id)) elements.set(id, stubEl()); return elements.get(id); } };
+  const { Playback } = await import('../renderer/playback.js');
+
+  const fakePreview = {
+    animation: 'idle',
+    time: 0,
+    timeline: null,
+    playbackMode: false,
+    data,
+    skeleton,
+    setPlaying() {},
+    setTimeline(v) { this.timeline = v; if (!v) this.seek(0); },
+    setAnimation(name) { this.animation = name; this.time = 0; },
+    seek(t) { this.time = t; },
+    invalidate() {}
+  };
+  const playback = new Playback(fakePreview, {}, {
+    guard: fn => fn(),
+    persist() {},
+    changeGroup() {},
+    showScene() {},
+    syncAnimation() {},
+    chooseLibrary() {}
+  });
+  playback.descriptor = { skeletonName: 'other.skel', pages: [] };
+  playback.enabled = true;
+  playback.savedAnimation = 'idle';
+  fakePreview.animation = 'loop_part';
+  fakePreview.time = 1.35;
+
+  await playback.toggle();
+  assert.equal(playback.enabled, false);
+  assert.equal(fakePreview.animation, 'loop_part');
+  assert.ok(Math.abs(fakePreview.time - 1.35) < 1e-6);
+
+  playback.enabled = true;
+  playback.savedAnimation = 'idle';
+  playback.skill = tl;
+  fakePreview.timeline = tl;
+  fakePreview.time = 2.5;
+  await playback.toggle();
+  assert.equal(playback.enabled, false);
+  assert.equal(fakePreview.animation, 'loop_part');
+  assert.ok(Math.abs(fakePreview.time - 1.25) < 1e-6);
+});
