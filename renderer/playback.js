@@ -162,7 +162,7 @@ export class Playback {
           this.dating.load(config.scene, descriptor.scene?.groupId);
           if (motion) this.dating.enterGroup(descriptor.scene?.groupId, false, motion);
           this.preview.fitPoints = () => this.dating.points().flatMap(point => this.dating.polygon(point));
-          this.preview.fit();
+          if (!motion || !this.preview.bounds) this.preview.fit();
           this.preview.poseFrame = delta => this.dating.update(delta);
           this.hint('点击或拖动标记互动。');
         } else this.hint('素材库没有此场景的约会互动配置。');
@@ -221,7 +221,7 @@ export class Playback {
   chooseAnimation(name) {
     if (this.preview.timeline) return;
     this.audio.stopEffects();
-    this.preview.setAnimation(this.resolve(name), !this.enabled);
+    this.preview.setAnimation(this.resolve(name), false);
     const nameInScene = this.preview.animation.replace(/_v[23]$/i, '');
     const group = this.enabled && this.dating.scene?.groups.find(group => group.animation === nameInScene);
     if (group) this.dating.enterGroup(group.id, true);

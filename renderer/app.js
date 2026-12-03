@@ -3,6 +3,7 @@ import { Playback } from './playback.js';
 import { SettingsPage } from './settings-page.js';
 import { DEFAULT_SHORTCUTS, actionForEvent, formatShortcut } from '../app/keybindings.cjs';
 import { PartContextMenu, grayHiddenRegions } from './part-visibility.js';
+import { wheelZoomFactor, zoomAroundPoint } from './viewport-math.mjs';
 const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 const root = document.documentElement;
@@ -94,7 +95,7 @@ function syncSceneSelector(scene) {
 async function switchSceneGroup(id, motion) {
   if (!state.project?.scene && playback?.dating.scene) {
     playback.dating.enterGroup(id, !motion, motion);
-    preview.fit();
+    if (!preview.bounds) preview.fit();
     playback.refreshControls();
     playback.callbacks.syncAnimation();
     return;
@@ -105,14 +106,14 @@ async function switchSceneGroup(id, motion) {
     const result = await window.bd.sceneGroup(id);
     if (!result) return;
     if (result.skeletonBytes) {
-      await openDescriptor(result, motion);
+      await openDescriptor(result, { motion, preserveView: true });
       return;
     }
     state.project.scene = result.scene;
     const group = result.scene.groups.find(group => group.id === result.scene.groupId);
     if (playback?.dating.scene) {
       playback.dating.enterGroup(id, !motion, motion);
-      preview.fit();
+      if (!preview.bounds) preview.fit();
       playback.refreshControls();
       playback.callbacks.syncAnimation();
       return;
@@ -128,8 +129,13 @@ async function switchSceneGroup(id, motion) {
     select.disabled = false;
   }
 }
-async function openDescriptor(descriptor, motion) {
+async function openDescriptor(descriptor, options) {
   if (!descriptor) return; if (descriptor.error) throw Error(descriptor.error); if (!preview) throw Error('WebGL 渲染器不可用。');
+  const preserveView = Boolean(options?.preserveView);
+  const motion = options && typeof options === 'object' && ('motion' in options || 'preserveView' in options) ? options.motion : options;
+  const previousPage = preserveView ? state.page : '';
+  const previousAtlasZoom = state.atlasZoom;
+  const previousAtlasPan = { ...state.atlasPan };
   playback?.clear();
   setControls(false); $('#loading-mask').hidden = false; $('#canvas-empty').hidden = true; $('#status-message').textContent = '读取骨骼与原始图集…';
   syncSceneSelector(null);
@@ -137,14 +143,17 @@ async function openDescriptor(descriptor, motion) {
     const start = performance.now(); partMenu.close(); state.project = descriptor; state.selected.clear(); state.thumbnails.clear();
     if (state.settings && !descriptor.temporary) state.settings.recent = [descriptor.root, ...state.settings.recent.filter(p => p !== descriptor.root)].slice(0, 12);
     const group = descriptor.scene?.groups.find(group => group.id === descriptor.scene.groupId);
-    state.info = await preview.load(descriptor, descriptor.initialAnimation || group?.animation); state.page = state.info.regions[0]?.page || descriptor.pages[0].name;
+    state.info = await preview.load(descriptor, descriptor.initialAnimation || group?.animation, { preserveView });
+    state.page = previousPage && descriptor.pages.some(p => p.name === previousPage) ? previousPage : (state.info.regions[0]?.page || descriptor.pages[0].name);
     preview.selected = state.selected;
     $('#project-title').textContent = descriptor.scene?.id ?? descriptor.name; $('#asset-title').textContent = descriptor.name; $('#file-summary').textContent = `${descriptor.fileCount} 个文件 · ${(descriptor.totalBytes / 1048576).toFixed(1)} MiB`;
     $('#spine-version').textContent = 'Spine ' + state.info.version; $('#part-count').textContent = state.info.regions.length; $('#texture-page-count').textContent = descriptor.pages.length;
     $('#render-backend').textContent = state.info.hardware ? 'GPU · WebGL' : 'WebGL · 软件渲染'; $('#render-backend').title = state.info.device;
     $('#animation-select').replaceChildren(...[new Option('绑定姿态', ''), ...state.info.animations.map(a => new Option(a.name, a.name))]); $('#animation-select').value = state.info.animation;
     $('#skin-select').replaceChildren(...state.info.skins.map(s => new Option(s, s))); $('#skin-select').value = preview.skeleton.skin?.name || state.info.skins[0] || '';
-    $('#atlas-select').replaceChildren(...descriptor.pages.map(p => new Option(p.name, p.name))); state.atlasZoom = 1; state.atlasPan = { x: 0, y: 0 };
+    $('#atlas-select').replaceChildren(...descriptor.pages.map(p => new Option(p.name, p.name)));
+    if (preserveView && state.page === previousPage) { state.atlasZoom = previousAtlasZoom; state.atlasPan = previousAtlasPan; }
+    else { state.atlasZoom = 1; state.atlasPan = { x: 0, y: 0 }; }
     setControls(true); syncSceneSelector(descriptor.scene); status(descriptor); renderLibrary(); renderProperties(); renderAtlas();
     await playback?.load(descriptor, motion);
     const loadMs = Math.round(performance.now() - start); $('#status-message').textContent = `已载入 · ${loadMs} ms · 原始图集实时渲染`;
@@ -204,16 +213,16 @@ function renderAtlas() {
 }
 function updateAtlasTransform() { $('#atlas-sheet').style.transform = `translate(calc(-50% + ${state.atlasPan.x}px),calc(-50% + ${state.atlasPan.y}px)) scale(${state.atlasZoom})`; updateZoom(); }
 function updateZoom() { $('#zoom-value').textContent = Math.round((state.target === 'atlas' ? state.atlasZoom : preview?.zoom || 1) * 100) + '%'; $('#zoom-value').title = (state.target === 'atlas' ? '图集' : '角色') + '缩放 · 点击适应'; }
-function zoom(amount) { if (state.target === 'atlas') { state.atlasZoom = Math.max(.05, state.atlasZoom + amount); updateAtlasTransform(); } else preview?.setZoom(preview.zoom + amount); updateZoom(); }
+function viewportOffset(viewport, event) { const rect = viewport.getBoundingClientRect(); return { x: event.clientX - rect.left - rect.width / 2, y: event.clientY - rect.top - rect.height / 2 }; }
+function zoomBy(factor, offset = { x: 0, y: 0 }) {
+  if (!Number.isFinite(factor) || factor === 1) return;
+  if (state.target === 'atlas') { const next = zoomAroundPoint({ zoom: state.atlasZoom, pan: state.atlasPan }, state.atlasZoom * factor, offset); state.atlasZoom = next.zoom; state.atlasPan = next.pan; updateAtlasTransform(); }
+  else if (preview) { preview.setZoom(preview.zoom * factor, offset); updateZoom(); }
+}
 function zoomAtPointer(target, event, viewport) {
-  const bounds = viewport.getBoundingClientRect(), x = event.clientX - bounds.left, y = event.clientY - bounds.top;
-  const factor = Math.exp(-event.deltaY * .0015);
-  if (target === 'atlas') {
-    const oldZoom = state.atlasZoom, nextZoom = Math.max(.05, Math.min(32, oldZoom * factor)), ratio = nextZoom / oldZoom;
-    state.atlasPan = { x: (1 - ratio) * (x - bounds.width / 2) + ratio * state.atlasPan.x, y: (1 - ratio) * (y - bounds.height / 2) + ratio * state.atlasPan.y };
-    state.atlasZoom = nextZoom; updateAtlasTransform();
-  } else preview?.setZoomAt(preview.zoom * factor, x, y, bounds.width, bounds.height);
-  updateZoom();
+  const factor = wheelZoomFactor(event);
+  if (factor === 1) return;
+  zoomBy(factor, viewportOffset(target === 'scene' ? preview.canvas : viewport, event));
 }
 function fit() { if (state.target === 'atlas') { state.atlasZoom = 1; state.atlasPan = { x: 0, y: 0 }; updateAtlasTransform(); } else preview?.fit(); updateZoom(); }
 let lastFrameUI = 0, lastVisibleCheck = 0;
@@ -316,7 +325,7 @@ function setupPointer(id, target) {
     drag = null;
   });
   viewport.addEventListener('wheel', event => { if (!state.ready || event.target.closest('select')) return; event.preventDefault(); state.target = target; zoomAtPointer(target, event, viewport); }, { passive: false });
-  viewport.addEventListener('dblclick', () => { state.target = target; fit(); });
+  viewport.addEventListener('dblclick', event => { if (!state.ready || event.target.closest('select,button')) return; state.target = target; fit(); });
 }
 $$('[data-action]').forEach(button => button.onclick = () => guard(async () => { const action = button.dataset.action; if (action === 'open') openChooser(); else if (action === 'export') exportDialog(); else if (action === 'undo') await refresh(await window.bd.undo(false)); else if (action === 'connection') await connectionDialog(); else if (action === 'settings') await settingsPage.show(); }));
 $('.save-button').onclick = () => guard(() => save());
@@ -331,7 +340,7 @@ $('#skin-select').onchange = event => { preview.setSkin(event.target.value); ren
 $('#atlas-select').onchange = event => { state.page = event.target.value; state.atlasZoom = 1; state.atlasPan = { x: 0, y: 0 }; renderAtlas(); };
 $('#play-button').onclick = () => playback?.setPlaying(!preview.playing); $('#step-back').onclick = () => { playback.setPlaying(false); preview.seek(0); }; $('#step-forward').onclick = () => { playback.setPlaying(false); preview.seek(preview.time + 1 / 60); };
 $('#timeline-range').oninput = event => { playback.setPlaying(false); preview.seek(Number(event.target.value) / 1000); }; $('#speed-select').onchange = event => preview.speed = Number(event.target.value);
-$('#zoom-in').onclick = () => zoom(.1); $('#zoom-out').onclick = () => zoom(-.1); $('#zoom-value').onclick = fit; $('#fit-button').onclick = fit;
+$('#zoom-in').onclick = () => zoomBy(1.12); $('#zoom-out').onclick = () => zoomBy(1 / 1.12); $('#zoom-value').onclick = fit; $('#fit-button').onclick = fit;
 $('#ui-zoom-in').onclick = () => guard(async () => updateInterfaceZoom(await window.bd.zoom('in'))); $('#ui-zoom-out').onclick = () => guard(async () => updateInterfaceZoom(await window.bd.zoom('out'))); $('#ui-zoom-reset').onclick = () => guard(async () => updateInterfaceZoom(await window.bd.zoom('reset')));
 $('#inspector-toggle').onclick = () => setInspectorOpen(root.dataset.inspector !== 'open'); $('#inspector-close').onclick = () => setInspectorOpen(false);
 $$('.inspector-tabs button').forEach(b => b.onclick = () => setInspector(b.dataset.inspector));
