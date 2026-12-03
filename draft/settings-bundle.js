@@ -138,7 +138,7 @@
               </div><p class="help-text">\u4FDD\u5B58\u5230\u539F\u76EE\u5F55\u524D\u4F1A\u68C0\u67E5\u5916\u90E8\u4FEE\u6539\uFF0C\u5E76\u81EA\u52A8\u5907\u4EFD\u539F\u6587\u4EF6\u3002</p>
             </section>
             <section id="settings-pane-about" data-settings-pane="about" role="tabpanel" aria-labelledby="settings-tab-about" hidden>
-              <div class="settings-card"><h3>BD Modder</h3><p class="settings-card-intro">Brown Dust MOD \u56FE\u96C6\u7F16\u8F91\u4E0E Spine \u52A8\u753B\u9884\u89C8\u3002</p><dl class="settings-about"><div><dt>\u5E94\u7528\u7248\u672C</dt><dd id="settings-version">\u2014</dd></div><div><dt>\u8FD0\u884C\u6A21\u5F0F</dt><dd id="settings-runtime">Electron \u684C\u9762\u7248</dd></div><div><dt>\u9AA8\u9ABC\u652F\u6301</dt><dd>Spine 4.1</dd></div><div><dt>\u6E32\u67D3\u73AF\u5883</dt><dd id="settings-device">\u6253\u5F00 MOD \u540E\u663E\u793A</dd></div></dl></div>
+              <div class="settings-card"><h3>BD Modder</h3><p class="settings-card-intro">Brown Dust MOD \u56FE\u96C6\u7F16\u8F91\u4E0E Spine \u52A8\u753B\u9884\u89C8\u3002</p><dl class="settings-about"><div><dt>\u5E94\u7528\u7248\u672C</dt><dd id="settings-version">\u2014</dd></div><div><dt>\u8FD0\u884C\u6A21\u5F0F</dt><dd id="settings-runtime">Electron \u684C\u9762\u7248</dd></div><div><dt>\u9AA8\u9ABC\u652F\u6301</dt><dd>Spine 4.1 / 4.2</dd></div><div><dt>\u6E32\u67D3\u73AF\u5883</dt><dd id="settings-device">\u6253\u5F00 MOD \u540E\u663E\u793A</dd></div></dl></div>
             </section>
           </div>
         </div>

@@ -1,14 +1,14 @@
-# BD Modder 1.2.2
+# BD Modder 1.2.4
 
-支持 Windows x64 和 macOS Apple Silicon（ARM64）的 MOD 图集编辑器，使用 Electron 和 Spine WebGL 4.1，提供标准 / 图集对照工作区。
+支持 Windows x64 和 macOS Apple Silicon（ARM64）的 MOD 图集编辑器，使用 Electron 和 Spine WebGL 4.1 / 4.2，提供标准 / 图集对照工作区。
 
 ## 启动
 
 - 从源码启动：安装依赖后运行 `npm start`。
-- 在 Windows 上运行 `BD-Modder-1.2.2-win-x64.exe`。若从 `win-unpacked` 启动，需保留整个目录。
-- 在装有 macOS 13 或更新版本的 Apple 芯片 Mac 上，打开 `BD-Modder-1.2.2-mac-arm64.dmg`，将 `BD Modder.app` 拖入「应用程序」，再从「应用程序」启动。
+- 在 Windows 上运行 `BD-Modder-1.2.4-win-x64.exe`。若从 `win-unpacked` 启动，需保留整个目录。
+- 在装有 macOS 13 或更新版本的 Apple 芯片 Mac 上，可使用已发布的 `BD-Modder-1.2.3-mac-arm64.dmg`，将 `BD Modder.app` 拖入「应用程序」后启动。
 - 运行打包版不需要另外安装 Node.js 或 .NET。
-- 打开素材 → 选择 MOD 文件夹、.modfile 或 ZIP。当前支持 Spine 4.1 的完整素材，根目录需要一份 atlas、一份 skel 或骨骼 JSON，以及对应 PNG / PNG.bytes 图集。
+- 打开素材 → 选择 MOD 文件夹、.modfile、.prefab.json 或 ZIP。支持 Spine 4.1 和 4.2。单套素材需要 atlas、skel 或骨骼 JSON 和对应 PNG / PNG.bytes 图集。包含多套骨骼的约会场景可在「场景姿势」中切换。
 
 ## 1.2 隐藏部件
 

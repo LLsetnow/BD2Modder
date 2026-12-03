@@ -1,6 +1,6 @@
 {
   "name": "bd-modder",
-  "version": "1.2.2",
+  "version": "1.2.4",
   "description": "BD Modder desktop editor",
   "main": "app/main.cjs",
   "author": "BD Modder",
@@ -16,7 +16,8 @@
   "dependencies": {
     "@esotericsoftware/spine-webgl": "4.1.56",
     "fflate": "0.8.3",
-    "pngjs": "7.0.0"
+    "pngjs": "7.0.0",
+    "spine-webgl-42": "npm:@esotericsoftware/spine-webgl@4.2.120"
   },
   "devDependencies": {
     "electron": "45.3.3",
