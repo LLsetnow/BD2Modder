@@ -203,6 +203,16 @@ test('SpinePreview preserves zoom and pan across animation/skin switches and pos
   assert.deepEqual(preview.pan, savedPan);
   assert.deepEqual(preview.bounds, savedBounds);
 
+  // Entering and exiting playback timeline preserves zoom, pan, and bounds
+  preview.setTimeline({ duration: 2, draw() { return false; } });
+  assert.equal(preview.zoom, savedZoom);
+  assert.deepEqual(preview.pan, savedPan);
+  assert.deepEqual(preview.bounds, savedBounds);
+  preview.setTimeline(null);
+  assert.equal(preview.zoom, savedZoom);
+  assert.deepEqual(preview.pan, savedPan);
+  assert.deepEqual(preview.bounds, savedBounds);
+
   // Switching pose to a slightly shifted skeleton preserves world camera scale & position
   const captured = preview.captureView();
   const skeleton2 = {

@@ -162,7 +162,7 @@ export class Playback {
           this.dating.load(config.scene, descriptor.scene?.groupId);
           if (motion) this.dating.enterGroup(descriptor.scene?.groupId, false, motion);
           this.preview.fitPoints = () => this.dating.points().flatMap(point => this.dating.polygon(point));
-          if (!motion || !this.preview.bounds) this.preview.fit();
+          if (!this.preview.bounds) this.preview.fit();
           this.preview.poseFrame = delta => this.dating.update(delta);
           this.hint('点击或拖动标记互动。');
         } else this.hint('素材库没有此场景的约会互动配置。');

@@ -138,8 +138,9 @@ export class SpinePreview {
     if (timeline === this.timeline) return;
     this.timeline = timeline;
     this.playing = false; this.time = 0; this.last = 0;
-    this.fit();
+    if (!this.bounds && this.skeleton) this.bounds = this.computeFitBounds();
     if (!timeline) this.seek(0);
+    else this.invalidate();
   }
   setSkin(name) { if (!this.skeleton) return; this.skeleton.setSkinByName(name); this.skeleton.setSlotsToSetupPose(); this.seek(this.time); }
   duration() { return this.timeline?.duration || this.data?.animations.find(a => a.name === this.animation)?.duration || 0; }
