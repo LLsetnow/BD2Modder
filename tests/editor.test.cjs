@@ -19,6 +19,28 @@ async function fixture(t) {
   await fs.writeFile(path.join(folder, 'character.json'), JSON.stringify({ skeleton: { spine: '4.1.24' }, bones: [{ name: 'root' }], slots: [], skins: [], animations: {} }));
   await fs.writeFile(path.join(folder, 'character.modfile'), '{"version":2,"type":"loop","custom":"keep me"}'); return { root, folder };
 }
+test('multiple rigs retain separate pages, visibility, history and ZIP contents', async t => {
+  const { root, folder } = await fixture(t);
+  const file = name => path.join(folder, name);
+  await fs.copyFile(file('character.json'), file('character_1.json'));
+  await fs.writeFile(file('character_1.atlas'), 'effect.png\nsize:4,4\npart\nbounds:0,0,2,2\n');
+  await fs.writeFile(file('effect.png'), image());
+  const project = new Project(folder);
+  const { rigs } = await project.load();
+  assert.deepEqual(rigs.map(r => r.names), [['page.png'], ['effect.png']]);
+  project.setVisibility([{ page: 'effect.png', name: 'part' }], true);
+  assert.deepEqual(await project.renderedPage('page.png'), project.page('page.png').bytes);
+  assert.notDeepEqual(await project.renderedPage('effect.png'), project.page('effect.png').bytes);
+  assert.equal(project.undo().dirty, false);
+  assert.equal(project.undo(true).dirty, true);
+  const archive = path.join(root, 'rigs.zip');
+  await fs.writeFile(archive, await project.zip());
+  const copy = await importZip(archive, path.join(root, 'imports'));
+  assert.equal(copy.rigs.length, 2);
+  assert.deepEqual(copy.page('effect.png').bytes, await project.renderedPage('effect.png'));
+  await fs.rename(file('character_1.atlas'), file('other.atlas'));
+  await assert.rejects(new Project(folder).load(), /同名图集/);
+});
 test('selection edits preserve transparent alpha and pixels outside selection', () => {
   const original = PNG.sync.read(image()), tinted = PNG.sync.read(edit(image(), 'tint', [rect], { color: '#ff0000', strength: 1 }));
   assert.equal(tinted.data[3], 0); assert.notEqual(tinted.data[4], original.data[4]); for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) if (x >= 2 || y >= 2) { const p = (y * 4 + x) * 4; assert.deepEqual(tinted.data.subarray(p, p + 4), original.data.subarray(p, p + 4)); }

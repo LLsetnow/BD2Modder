@@ -32,7 +32,7 @@ function launchRequest(args, workingDirectory = process.cwd()) {
     return argument?.startsWith('--') ? undefined : argument;
   };
   const file = value('--open');
-  return file ? { file: path.resolve(workingDirectory, file), animation: value('--animation') } : null;
+  return file ? { file: path.resolve(workingDirectory, file), animation: value('--animation'), skeleton: value('--skeleton'), official: args.includes('--official') } : null;
 }
 let pendingLaunch = initialLaunch;
 let rendererReady = false;
@@ -46,7 +46,7 @@ async function deliverLaunch() {
   try {
     const descriptor = await serialized(async () => {
       if (!await confirmLeave()) return null;
-      return loadProject(requested.file);
+      return loadProject(requested.file, requested);
     });
     if (descriptor) window.webContents.send('bd:open-project', { ...descriptor, initialAnimation: requested.animation });
     else {
@@ -93,7 +93,7 @@ async function readSceneProject(nextScene) {
   }
   return next;
 }
-async function loadProject(file) {
+async function loadProject(file, launch = {}) {
   if (/\.zip$/i.test(file)) {
     return activateProject(await importZip(file, path.join(app.getPath('userData'), 'imports')), null);
   }
@@ -101,9 +101,11 @@ async function loadProject(file) {
   const library = await detectAssetLibrary(settings.value.assetLibrary, path.resolve(input));
   const nextScene = await findSpineScene(input, library);
   if (nextScene) return activateProject(await readSceneProject(nextScene), nextScene);
-  const next = new Project(input);
+  const next = new Project(input, Boolean(launch.official || /[\\/]spine(?:-4\.2)?[\\/]/i.test(input) && library && inside(library, input)));
   await next.load();
-  return activateProject(next, null);
+  const descriptor = await activateProject(next, null);
+  const selected = next.rigs.find(rig => rig.skeletonName === launch.skeleton);
+  return selected ? { ...descriptor, ...selected } : descriptor;
 }
 async function chooseSceneGroup(id) {
   if (!scene) throw Error('请先打开 Spine 场景。');
@@ -267,7 +269,7 @@ if (instanceLock) app.whenReady().then(async () => {
   pendingLaunch = null;
   if (requested) {
     try {
-      startupProject = { ...await loadProject(requested.file), initialAnimation: requested.animation };
+      startupProject = { ...await loadProject(requested.file, requested), initialAnimation: requested.animation };
     } catch (error) {
       startupProject = { error: errorText(error) };
     }

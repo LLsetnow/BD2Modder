@@ -49,6 +49,7 @@ export class SpinePreview {
     this.poseFrame = null;
     this.fitPoints = null;
     this.playing = false; this.time = 0; this.data = null; this.skeleton = null; this.bounds = null; this.atlas?.dispose(); this.pages.clear(); this.textureRequests.clear(); this.regionMeshes = new Map(); this.regionRects = new Map(); this.contourCache = new Map();
+    this.project = descriptor;
     const isJson = descriptor.skeletonName.toLowerCase().endsWith('.json');
     const bytes = new Uint8Array(descriptor.skeletonBytes);
     const source = isJson ? JSON.parse(new TextDecoder().decode(bytes).replace(/^\uFEFF/, '')) : bytes;
@@ -111,9 +112,12 @@ export class SpinePreview {
     this.contourCache?.set(key, contour);
     return contour;
   }
-  async loadTimelineAsset(id, key, scale) {
+  async loadTimelineAsset(id, key, scale, path) {
+    const project = this.project;
+    const stem = path?.split('/').pop();
+    const rig = project.rigs?.find(item => item.skeletonName === stem + '.skel');
     const folder = `cutscene-assets/${id}/${key}/`;
-    const [binary, atlasFile] = await Promise.all([fetch(assetUrl(folder + 'skeleton.skel')), fetch(assetUrl(folder + 'skeleton.atlas'))]);
+    const [binary, atlasFile] = rig ? [new Response(rig.skeletonBytes), new Response(rig.atlasText)] : await Promise.all([fetch(assetUrl(folder + 'skeleton.skel')), fetch(assetUrl(folder + 'skeleton.atlas'))]);
     if (!binary.ok || !atlasFile.ok) throw Error('附加骨骼或图集缺失：' + key);
     const bytes = new Uint8Array(await binary.arrayBuffer());
     const runtime = runtimeFor(readBinarySpineVersion(bytes));
@@ -127,7 +131,9 @@ export class SpinePreview {
       const images = await Promise.all(atlas.pages.map(async page => {
         const image = new Image();
         image.crossOrigin = 'anonymous';
-        image.src = assetUrl(folder + page.name);
+        image.src = rig
+          ? `bdasset://${project.id}/${encodeURIComponent(page.name)}?revision=${project.revision}&scene=1`
+          : assetUrl(folder + page.name);
         await image.decode();
         return image;
       }));

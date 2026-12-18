@@ -143,6 +143,13 @@ async function openDescriptor(descriptor, options) {
   try {
     const start = performance.now(); partMenu.close(); state.project = descriptor; state.selected.clear(); state.thumbnails.clear();
     if (state.settings && !descriptor.temporary) state.settings.recent = [descriptor.root, ...state.settings.recent.filter(p => p !== descriptor.root)].slice(0, 12);
+    const rigSelect = $('#rig-select');
+    const rigs = descriptor.rigs || [];
+    rigSelect.parentElement.hidden = rigs.length < 2;
+    rigSelect.replaceChildren(...rigs.map((rig, index) => new Option(
+      (index + 1) + ' · ' + rig.skeletonName.replace(/^cutscene_char/, ''), rig.skeletonName)));
+    rigSelect.value = descriptor.skeletonName;
+    rigSelect.title = descriptor.skeletonName;
     const group = descriptor.scene?.groups.find(group => group.id === descriptor.scene.groupId);
     state.info = await preview.load(descriptor, descriptor.initialAnimation || group?.animation, { preserveView });
     state.page = previousPage && descriptor.pages.some(p => p.name === previousPage) ? previousPage : (state.info.regions[0]?.page || descriptor.pages[0].name);
@@ -261,7 +268,10 @@ async function changeVisibility(hidden) {
   status(result); await preview.refreshTextures(state.project, pages); renderLibrary(); renderProperties(); renderAtlas();
   toast(hidden ? '选中部件已隐藏；导出时清除对应贴图像素，可撤销或右键显示。' : '选中部件已显示，保留已有的贴图编辑。');
 }
-async function save(asNew = false) { const result = await window.bd.save(asNew); if (result?.skeletonBytes) await openDescriptor(result); else if (result) { status(result); toast(result.backup ? '已保存，原文件备份在 .bdmodder-backups 中。' : '所有修改已保存。'); } }
+async function save(asNew = false) { const result = await window.bd.save(asNew); if (result?.skeletonBytes) {
+    const selected = result.rigs?.find(rig => rig.skeletonName === state.project?.skeletonName);
+    await openDescriptor({ ...result, ...selected });
+  } else if (result) { status(result); toast(result.backup ? '已保存，原文件备份在 .bdmodder-backups 中。' : '所有修改已保存。'); } }
 function exportDialog() {
   if (!state.project) return;
   modal('导出制作结果', '<p>导出包含当前未保存的修改，并清除所有隐藏部件的贴图像素。原图集尺寸和骨骼坐标保持有效。</p><div class="dialog-options"><button class="choice-button" id="export-zip"><strong>完整 MOD ZIP</strong><small>保留骨骼、atlas、modfile 和纹理。</small></button><button class="choice-button" id="export-texture"><strong>当前图集 PNG</strong><small>导出原始分辨率，隐藏区域透明。</small></button><button class="choice-button" id="export-scene"><strong>当前角色透明 PNG</strong><small>按预览画布的实际像素导出，不含选区边框。</small></button><button class="choice-button" id="save-as"><strong>另存为 MOD 文件夹</strong><small>创建可用副本，隐藏部件的像素将被清除。</small></button></div>', [{ label: '返回', run: closeModal }]);
@@ -352,6 +362,19 @@ $$('[data-view]').forEach(b => b.onclick = () => setView(b.dataset.view));
 $$('[data-filter]').forEach(b => b.onclick = () => { state.filter = b.dataset.filter; $$('[data-filter]').forEach(el => el.setAttribute('aria-selected', String(el === b))); renderLibrary(); });
 $('#part-search').oninput = event => { state.search = event.target.value.toLowerCase().trim(); renderLibrary(); };
 $('#clear-selection').onclick = () => { state.selected.clear(); renderLibrary(); renderProperties(); renderAtlas(); preview?.invalidate(); };
+$('#rig-select').onchange = event => guard(async () => {
+  const select = event.target;
+  const current = state.project;
+  const rig = current.rigs.find(item => item.skeletonName === select.value);
+  if (!rig || rig.skeletonName === current.skeletonName) return;
+  select.disabled = true;
+  try {
+    await openDescriptor({ ...current, ...rig, initialAnimation: undefined });
+  } catch (error) {
+    await openDescriptor(current);
+    throw error;
+  } finally { select.disabled = false; }
+});
 $('#scene-group-select').onchange = event => guard(() => switchSceneGroup(Number(event.target.value)));
 $('#animation-select').onchange = event => playback?.chooseAnimation(event.target.value);
 $('#skin-select').onchange = event => { preview.setSkin(event.target.value); renderLibrary(); renderProperties(); };

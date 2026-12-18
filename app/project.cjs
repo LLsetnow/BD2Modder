@@ -45,19 +45,34 @@ class Project {
     this.files = await filesUnder(this.root);
     const roots = this.files.filter(f => !f.includes('/'));
     const atlases = roots.filter(f => /\.atlas$/i.test(f));
-    if (atlases.length !== 1) throw Error('请选择单个 MOD 文件夹，根目录需要恰好一个 .atlas 文件。');
-    this.atlasName = atlases[0]; this.atlasText = (await read(path.join(this.root, this.atlasName))).toString('utf8').replace(/^\uFEFF/, '');
     const skeletons = roots.filter(f => /\.skel$/i.test(f));
     for (const file of roots.filter(f => /\.json$/i.test(f))) { const b = await read(path.join(this.root, file)); try { if (Array.isArray(JSON.parse(b.toString('utf8').replace(/^\uFEFF/, '')).bones)) skeletons.push(file); } catch {} }
-    if (skeletons.length !== 1) throw Error('根目录需要恰好一份 Spine 骨骼（.skel 或含 bones 的 JSON）。');
-    this.skeletonName = skeletons[0]; this.skeletonBytes = await read(path.join(this.root, this.skeletonName));
+    const stem = file => path.parse(file).name.toLowerCase();
+    const byStem = new Map(atlases.map(file => [stem(file), file]));
+    if (!atlases.length || atlases.length !== skeletons.length ||
+        byStem.size !== atlases.length || new Set(skeletons.map(stem)).size !== skeletons.length) {
+      throw Error('骨骼和图集无法一一配对。');
+    }
+    // Keep legacy single-file projects where the atlas has a different name.
+    skeletons.sort((a, b) => stem(a).length - stem(b).length || a.localeCompare(b, 'en', { numeric: true }));
+    this.rigs = [];
+    for (const skeletonName of skeletons) {
+      const atlasName = atlases.length === 1 ? atlases[0] : byStem.get(stem(skeletonName));
+      if (!atlasName) throw Error('缺少同名图集：' + skeletonName);
+      const atlasText = (await read(path.join(this.root, atlasName))).toString('utf8').replace(/^\uFEFF/, '');
+      const skeletonBytes = await read(path.join(this.root, skeletonName));
+      const names = [...new Set(atlasText.split(/\r?\n/).map(l => l.trim()).filter(l => /\.png$/i.test(l)))];
+      if (!names.length) throw Error('图集缺少 PNG 页：' + atlasName);
+      this.rigs.push({ skeletonName, skeletonBytes, atlasName, atlasText, names });
+    }
+    Object.assign(this, { skeletonName: this.rigs[0].skeletonName, atlasName: this.rigs[0].atlasName });
     const manifestFiles = roots.filter(f => /\.modfile$/i.test(f));
     if (manifestFiles.length > 1) throw Error('此目录包含多个 MOD，请选择其中单个 MOD 的目录。');
     this.manifestName = manifestFiles[0] || path.basename(this.skeletonName, path.extname(this.skeletonName)) + '.modfile';
     this.manifestText = manifestFiles.length ? (await read(path.join(this.root, this.manifestName))).toString('utf8').replace(/^\uFEFF/, '') : '{"version":2,"type":"loop"}';
     if (!this.manifestText.trim()) this.manifestText = '{"version":2,"type":"loop"}';
     validateManifest(JSON.parse(this.manifestText)); this.savedManifest = this.manifestText;
-    const pageNames = [...new Set(this.atlasText.split(/\r?\n/).map(l => l.trim()).filter(l => /\.png$/i.test(l)))];
+    const pageNames = [...new Set(this.rigs.flatMap(rig => rig.names))];
     if (!pageNames.length || pageNames.length > 128) throw Error('atlas 没有有效 PNG 图集页，或图集页数量过多。');
     let nextPage = 0;
     await Promise.all(Array.from({ length: Math.min(3, pageNames.length) }, async () => { while (nextPage < pageNames.length) { const name = pageNames[nextPage++];
@@ -67,7 +82,18 @@ class Project {
       const image = await task('texture', { path: path.join(this.root, sourceName) }); const bytes = Buffer.from(image.bytes);
       this.pages.set(name, { name, sourceName, width: image.width, height: image.height, bytes, original: bytes, saved: bytes, diskHash: image.hash });
     } }));
-    this.regions = atlasRegions(this.atlasText, this.pages);
+    this.regions = new Map();
+    for (const rig of this.rigs) {
+      rig.pages = rig.names.map(name => {
+        const { width, height } = this.page(name);
+        return { name, width, height };
+      });
+      for (const [key, region] of atlasRegions(rig.atlasText, this.pages)) {
+        const previous = this.regions.get(key);
+        if (previous && JSON.stringify(previous) !== JSON.stringify(region)) throw Error('共享贴图区域冲突：' + region.name);
+        this.regions.set(key, region);
+      }
+    }
     let editorBytes; try { editorBytes = await read(path.join(this.root, EDITOR_FILE)); } catch (e) { if (e.code !== 'ENOENT') throw e; }
     if (editorBytes) {
       if (editorBytes.length > 2 * 1024 * 1024) throw Error('编辑器隐藏记录过大。');
@@ -82,7 +108,7 @@ class Project {
   }
   dirty() { return this.manifestText !== this.savedManifest || hiddenSignature(this.hiddenParts.values()) !== this.savedHidden || [...this.pages.values()].some(p => !p.bytes.equals(p.saved)); }
   status() { return { id: this.id, revision: this.revision, dirty: this.dirty(), undo: this.history.length > 0, redo: this.future.length > 0, root: this.root, temporary: this.temporary, manifestText: this.manifestText, hiddenParts: [...this.hiddenParts.values()] }; }
-  descriptor() { return { ...this.status(), name: path.basename(this.root), atlasName: this.atlasName, atlasText: this.atlasText, skeletonName: this.skeletonName, skeletonBytes: this.skeletonBytes, pages: [...this.pages.values()].map(({ name, width, height }) => ({ name, width, height })), fileCount: this.files.length, totalBytes: this.totalBytes }; }
+  descriptor() { return { ...this.status(), name: path.basename(this.root), rigs: this.rigs, ...this.rigs[0], fileCount: this.files.length, totalBytes: this.totalBytes }; }
   page(name) { const value = this.pages.get(name); if (!value) throw Error('未找到该图集页。'); return value; }
   checkpoint(change) {
     this.history.push(change); this.future = []; this.revision++; this.sceneCache.clear();
@@ -172,7 +198,7 @@ async function importZip(file, cacheRoot) {
   const names = Object.keys(entries); for (const name of names) safeRelative(name.replace(/\/$/, ''));
   await fs.mkdir(folder, { recursive: true });
   for (const [name, data] of Object.entries(entries)) { if (name.endsWith('/')) continue; const target = path.join(folder, name); if (!inside(folder, target)) throw Error('ZIP 路径越界。'); await fs.mkdir(path.dirname(target), { recursive: true }); await fs.writeFile(target, data, { flag: 'wx' }); }
-  const atlasNames = names.filter(n => /\.atlas$/i.test(n)); if (atlasNames.length !== 1) throw Error('ZIP 中应只包含一个 MOD（一份 atlas）。');
+  const atlasNames = names.filter(n => /\.atlas$/i.test(n)); if (!atlasNames.length || new Set(atlasNames.map(n => path.dirname(n))).size !== 1) throw Error('ZIP 中应只包含一个 MOD（同一目录）。');
   const project = new Project(path.dirname(path.join(folder, atlasNames[0])), true); await project.load(); return project;
 }
 module.exports = { Project, importZip, safeRelative, inside, validateManifest, filesUnder, read };

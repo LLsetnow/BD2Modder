@@ -72,7 +72,7 @@ export type Scene = {
 		}[];
 	}[];
 	curves: Curve[];
-	assets?: Record<string, { scale: number }>;
+	assets?: Record<string, { scale: number; path?: string }>;
 	activations?: {
 		node: number;
 		clips: { start: number; duration: number }[];
@@ -122,7 +122,7 @@ export function createSkillTimeline({
   version: () => string;
   invalidate: () => void;
   warn: (message: string) => void;
-  loadAsset: (id: string, key: string, scale: number) => Promise<{data: any; runtime: any; dispose: () => void}>;
+  loadAsset: (id: string, key: string, scale: number, path?: string) => Promise<{data: any; runtime: any; dispose: () => void}>;
 }) {
   let scene: Scene | null = null;
   let player: TimelinePlayer | null = null;
@@ -169,7 +169,7 @@ export function createSkillTimeline({
     for (const [key, asset] of Object.entries(timeline.assets ?? {})) {
       if (!/^[\w-]+$/.test(key)) continue;
       try {
-        const loaded = await loadAsset(id, key, asset.scale);
+        const loaded = await loadAsset(id, key, asset.scale, asset.path);
         if (request !== generation) { loaded.dispose(); return false; }
         resources.push(loaded.dispose);
         assets.set(key, loaded);
