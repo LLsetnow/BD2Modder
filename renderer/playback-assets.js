@@ -21,7 +21,7 @@ export function describePlayback(descriptor, catalog) {
   const filename = cleanName(descriptor.skeletonName);
   const candidates = [filename, ...String(descriptor.root || '').split(/[\\/]/).reverse().map(cleanName)];
   const name = candidates.find(name => /^(?:char\d{6}|illust_char\d{6}_\d+|cutscene_char\d+(?:_[a-z])?|illust_dating\d+(?:_\d+)?)$/.test(name)) || filename;
-  const skillId = /^cutscene_char(\d+)(?:_[a-z])?$/.exec(name)?.[1];
+  const skillId = descriptor.rigs?.length > 1 && descriptor.rigs[0].skeletonName !== descriptor.skeletonName ? undefined : /^cutscene_char(\d+)(?:_[a-z])?$/.exec(name)?.[1];
   const datingId = descriptor.scene?.id || /^(illust_dating\d+)(?:_\d+)?$/.exec(name)?.[1];
   const illustration = /^char\d{6}$/.test(name) ? map?.skeletons?.[name] : name;
   const standingId = /^char\d{6}$/.test(name) ? name
